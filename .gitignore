@@ -25,3 +25,8 @@ C:/DataFiles/
 
 # Inference server runtime event log
 inference-server/inference_events.jsonl
+
+# populate_contacts.py writes its statements to a file and runs the file
+# rather than quoting 15,000 lines through a shell. The file is a build
+# artefact of one run, not a migration.
+scripts/.populate_contacts.generated.sql

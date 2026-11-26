@@ -209,6 +209,68 @@ provider, a contact and a family member differ by `groups` and nothing else.
 - `source_email_id` points at the message that said so, the way
   `personal.note` and `personal.asset` already do. A derived field nobody can
   trace is a field nobody can argue with.
+- `owner_person_id` is the family member whose contact this is, derived from
+  which household mailbox corresponds with them. **Null means more than one of
+  them deals with this contact** — see below.
+- `x_handle` holds the handle without the `@`; `linkedin_url` holds a URL. The
+  two differ on purpose: on X the handle is the identifier and the URL falls
+  out of it, while on LinkedIn the slug is a changeable vanity string and the
+  URL is what anybody actually has to hand.
+- `lower(email)` is UNIQUE now, partial on `email IS NOT NULL`. One row per
+  address, so an upsert over hundreds of senders cannot fork the register.
+  Rows with no email are unaffected.
+
+## One person, and a different name in every phone
+
+Glenn: *"i notice that for my dad it's dad, for shannon it's glenns dad and
+for kids it's poppy.. same person synced differently across family members..
+so maybe each contact needs a family member handle.. auto populated to be the
+same.. but i don't need most of shannons contacts and she doesn't need most of
+mine.. so need a owner and syncer type arrangement"*
+
+Two requirements, and the second is the load-bearing one.
+
+**`relationship` could not answer either, and that is the fault.** It is one
+text column on the person, so it holds one viewpoint — and it was already
+holding the wrong one. Ray West carried `grandfather` and Meg West
+`grandmother`: the children's words, not Glenn's. Nobody wrote a wrong value;
+the column has no room for the question *whose relationship?*, so whoever
+wrote it first decided for everyone.
+
+`personal.person_view` is one row per (contact, family member who sees them).
+`personal.person_as_seen` is the view to read — it coalesces `display_name`
+and `relationship` down to the canonical person so no consumer has to
+remember it. The full column list is in *01-data-model*. The three decisions
+worth knowing here:
+
+- **`display_name` null means "same as everybody else".** That is Glenn's
+  "auto populated to be the same", expressed as a blank rather than hundreds
+  of copies of `person.name`. A copied default goes stale the moment the
+  canonical name is corrected, and cannot be told apart from a name somebody
+  chose. Dad / Glenn's Dad / Poppy are three overrides over one *Ray West*.
+- **A view row is not a shared contact.** A pair exists because that member's
+  own mailbox already has the sender's mail — nothing shares a contact across
+  the household. Shannon's 70 senders get a Shannon row and no Glenn row,
+  which is the whole of what Glenn asked for.
+- **An owner is derived or left null, never defaulted.** Of 453 senders
+  written, 254 are Glenn's, 70 are Shannon's, and **129 are shared** — the
+  electricity retailer, the school, the property manager. Writing "Glenn"
+  into those 129 because he is the obvious default would be 129 rows that look
+  derived and read as deliberate. *20-traps*: a placeholder is worse than a
+  blank, and a value that looks calculated does not get re-checked.
+
+`sync_enabled` goes on the owner's own pair and nowhere else — 324 of 621
+pairs. For a shared sender it is false on every pair, because "both of them
+deal with this" is not an instruction about whose phone it belongs in.
+**Nothing reads the column yet.** It records an intention; the code that would
+act on one does not exist, and building it is a separate decision with a row
+count attached.
+
+Before any of this could be derived, `personal.email_account.owner_person_id`
+had to say whose each mailbox is. It named Shannon's and nobody else's;
+accounts 1 and 3 (`glenn_w_west@hotmail.com`, `samthemerchant@gmail.com`) are
+both Glenn's and now say so. `populate_contacts.py` refuses to run while any
+mailbox names no owner, rather than silently dropping that mailbox's senders.
 
 ### A provider the register did not call a provider
 
@@ -301,6 +363,32 @@ python scripts/compare_contacts.py --json findings.json
 Both read only. Neither writes to the database, and neither writes to an
 address book.
 
+Write the candidates into the register, owned:
+
+```bash
+python scripts/populate_contacts.py                     # what it would do
+python scripts/populate_contacts.py --sql out.sql       # the statements, unrun
+python scripts/populate_contacts.py --apply             # do it
+```
+
+**Dry run by default**, and `--apply` is one transaction — either the whole
+register moves or none of it does. It writes `personal.person` and
+`personal.person_view` and **nothing else**; there is no flag in it that would
+reach an address book.
+
+Two things it will not do. It skips a sender whose mail names nobody rather
+than inventing a label — 28 of 481, and `78_a_placeholder_is_not_a_name` went
+in because the generator had been writing "Untitled". And it skips a row whose
+`contact_source` is `manual`, because a derived pass must never overwrite what
+a person typed. Everywhere else it `COALESCE`s the existing value first, so a
+field the register already knows survives a sender who says less about
+themselves than the register does. `last_contact_at` is the one exception, and
+takes the `GREATEST` — the newer answer is the right one there.
+
+The dry run and the apply are built from the same plan rather than the report
+being assembled separately from the thing it describes. *20-traps*: check that
+a stage ran before asking why its answer is wrong.
+
 ### If the address book cannot be read
 
 `Contacts.Read` is consented separately from mail and the calendar, and was
@@ -332,10 +420,28 @@ would make a missing permission look like a household that knows nobody.
 
 ## What is not done
 
-- **Nothing writes to `personal.person` yet.** Stages 1 and 2 derive and
-  compare; the merge in stage 3 is designed here and not built. Until it is,
-  a contact worth recording goes in through the FRM or by hand, and the entry
-  says `contact_source = 'manual'`.
+- **Nothing has been written to `personal.person` yet, but the path exists
+  now.** `populate_contacts.py` is built, its SQL has been executed against
+  the live database inside a transaction and rolled back, and it reports what
+  it would do: **448 people to create, 5 to update, 621 view rows, 28 senders
+  skipped**. Inside that rolled-back transaction the register read 467 people,
+  625 view rows, 324 owned and 324 syncing, which reconciles exactly against
+  the 19 people and 4 view rows it started with. It has not been run with
+  `--apply`, and running it needs Glenn's agreement with those counts in front
+  of him.
+- **Nothing reads `person_view.sync_enabled`.** The column records which
+  contacts are meant to reach whose phone. No code acts on it, so no address
+  book can change because of it. Writing that code is a separate change and a
+  separate agreement.
+- **The 28 skipped senders have no name in their mail at all.** Not a bug to
+  fix by lowering the bar — a row nobody can read is worse than a sender the
+  register has not heard of.
+- **`person_view` holds 4 rows, and they are the two grandparents.** Ray West
+  and Meg West against Olivia and Elliana, moved out of
+  `person.relationship` where they had been standing in for everybody's
+  viewpoint. The canonical `relationship` was left as it was rather than
+  rewritten to Glenn's word, because nothing in the register knows whether Ray
+  is Glenn's father or Shannon's. That is a fact to be told, not derived.
 - **Nine of 266 derived names are still not people.** Four are organisations
   ("ME Accountants", "Y Queensland", "Luxury Escapes", "TPG Internet") and
   three are labels ("Investor Target Return", "General Advice",

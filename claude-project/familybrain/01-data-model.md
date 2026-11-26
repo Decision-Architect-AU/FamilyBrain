@@ -154,11 +154,85 @@ rather than just recording a phone number. See *16-skill-contacts*.
   `personal.asset` already do. A derived field nobody can trace is a field
   nobody can argue with.
 
+- **`owner_person_id`** — the family member this contact belongs to, derived
+  from which household mailbox corresponds with them (`email_account.
+  owner_person_id` says whose each mailbox is). **Nullable, and null is an
+  answer**: it means more than one of them deals with this contact. Of the 481
+  candidate senders, 306 correspond with exactly one person and 40 more have
+  one side carrying 80% or more of the traffic; the remaining 135 — the
+  electricity retailer, the school, the property manager — genuinely belong to
+  both, and `person_view` is where that is recorded.
+- **`x_handle`** — the handle without the leading `@`, because on X the handle
+  *is* the identifier and the URL is derivable from it. Constrained to X's own
+  rule, 1–15 characters of letters, digits and underscore.
+- **`linkedin_url`** — the full profile URL and not a slug, because the slug
+  is a vanity string the member can change and there is no at-name to
+  mention. The two are stored differently on purpose: store what the source
+  gives you and what the consumer needs, and here those point opposite ways.
+- **`lower(email)` is now UNIQUE** (partial, where `email IS NOT NULL`). One
+  row per address. Rows with no email are unaffected and any number of them
+  can coexist — most of the household and every school has none.
+
 `practitioner_matcher` created every practitioner with `relationship =
 'provider'` and `groups = '{}'` — a provider that the field deciding the
 register did not call a provider. Both are written now, and the fuzzy match
 reads both, or an existing provider recorded one way is invisible to a match
 made the other way and the node forks.
+
+### `relationship` holds one viewpoint, and it is not Glenn's
+
+`relationship` is one text column on the person, so it can hold one
+viewpoint — and it is already holding the wrong one. Ray West (id 6) carries
+`grandfather` and Meg West (id 5) carries `grandmother`. Those are Olivia's
+and Elliana's words. To Glenn they are Dad and Mum.
+
+Nobody wrote a wrong value. The column has no room for the question *whose
+relationship?*, so whoever wrote it first decided for everyone. Glenn put it
+this way: *"for my dad it's dad, for shannon it's glenns dad and for kids it's
+poppy.. same person synced differently across family members"*.
+
+So the viewpoint moved off the person. `personal.person` keeps only what is
+true however you are related to somebody; everything per-viewer lives in
+`personal.person_view`. The two grandparent rows were moved there rather than
+rewritten to Glenn's word, because nothing in the register knows whether Ray
+is Glenn's father or Shannon's, and guessing would put a wrong fact where a
+right one used to be.
+
+## personal.person_view — one contact, one family member
+
+One row per (contact, family member who sees them). Unique on the pair, and a
+trigger refuses a `viewer_person_id` that is not in `groups && ARRAY['family']`
+— the table is filled by a script iterating over senders, and a provider
+arriving in the viewer column would be silent and would read as data.
+
+- **`display_name`** — what that viewer calls them. **Null means "the same as
+  everybody else"**, which is Glenn's *"auto populated to be the same"*
+  expressed as a blank rather than as hundreds of copies of `person.name`. A
+  copied default goes stale the moment the canonical name is corrected and
+  cannot be told apart from a name somebody chose. `Dad`, `Glenn's Dad` and
+  `Poppy` are three overrides over one canonical *Ray West*, and none has to
+  win.
+- **`relationship`** — that viewer's own kinship word, the question
+  `person.relationship` could not ask.
+- **`sync_enabled`** — whether this contact should reach that viewer's own
+  address book. Defaults **false**, so any pair created by any future code is
+  off until somebody says otherwise. **Nothing reads this column yet.** The
+  flag records an intention; making it act on one is a separate change with a
+  row count attached. See *16-skill-contacts*.
+- **`external_ref` / `synced_at`** — the id in that address book once a write
+  happens, so a second write updates rather than duplicates.
+- **`source`** — `derived`, `manual` or `address_book`.
+
+Read it through **`personal.person_as_seen`**, a view that joins the canonical
+person and coalesces `display_name` and `relationship` down to it, so no
+consumer has to remember the coalesce. It also exposes `name_overridden`, for
+the one case that does want to know.
+
+The owner/viewer split is what answers Glenn's *"i don't need most of shannons
+contacts and she doesn't need most of mine"*. A view row exists because that
+member's own mailbox already corresponds with the sender — not because
+anything shared a contact across the household. Shannon's 60 senders get a
+Shannon row and no Glenn row.
 
 ## personal.email_message / personal.note
 
@@ -220,6 +294,17 @@ change rather than quietly becoming wrong.
 - personal.person.last_contact_at
 - personal.person.contact_source
 - personal.person.source_email_id
+- personal.person.owner_person_id
+- personal.person.x_handle
+- personal.person.linkedin_url
+- personal.person_view.person_id
+- personal.person_view.viewer_person_id
+- personal.person_view.display_name
+- personal.person_view.relationship
+- personal.person_view.sync_enabled
+- personal.person_view.external_ref
+- personal.person_view.source
+- personal.email_account.owner_person_id
 - personal.email_message.ingest_status
 - personal.email_message.note_id
 - personal.email_filter.filter_type
