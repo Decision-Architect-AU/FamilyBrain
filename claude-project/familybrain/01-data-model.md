@@ -131,7 +131,8 @@ unrelated renewals landed on one square.
 ## personal.person — family, providers, contacts
 
 `groups` (text[]) decides which register someone appears on: `family`,
-`provider`, `contact`, plus the family's own words (`west`, `ross tran`).
+`provider`, `contact`, plus the family's own words (`west`, `ross tran`) and
+the derived care groupings (`olivia team`, `elliana team`, `glenn team`).
 `retired` takes someone off a register without deleting them. `speciality`
 says what a provider is *for*; `relationship` only says which list they are on.
 
@@ -153,6 +154,16 @@ rather than just recording a phone number. See *16-skill-contacts*.
 - **`source_email_id`** — the message that said so, as `personal.note` and
   `personal.asset` already do. A derived field nobody can trace is a field
   nobody can argue with.
+
+A **care grouping** is a `groups` tag and not a column. `FRM_FACETS` in
+`dashboard/src/lib/frm.ts` already makes `groups` a filter chip on every
+register with the values read off the rows, so `olivia team` appears in the
+UI the moment a row carries it — no schema change and no dashboard change.
+One tag per family member, named from their first name, derived from an
+**active** asset of theirs that names a provider. Derived from the asset's
+owner and never from an event's: that wider rule finds 0 extra providers and
+is the shape of the fault migration 79 exists to fix. See
+*16-skill-contacts*.
 
 - **`owner_person_id`** — the family member this contact belongs to, derived
   from which household mailbox corresponds with them (`email_account.

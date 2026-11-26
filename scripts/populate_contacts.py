@@ -111,6 +111,131 @@ SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name))
   FROM personal.person WHERE groups && ARRAY['family'];
 """
 
+# ---------------------------------------------------------------------------
+# Whose team is this provider on
+# ---------------------------------------------------------------------------
+
+# Glenn: "also i care about olivias medical team.. so that is another
+# customised grouping".
+#
+# No column for it. `person.groups` is already text[] and `FRM_FACETS` in
+# dashboard/src/lib/frm.ts already makes `groups` a filter chip on every
+# register, with the values read off the rows — so a grouping appears in the
+# UI the moment a row carries the tag. What was missing is that the tag was on
+# nobody: all four provider rows carried `{provider}` and nothing else, which
+# is why the Providers register files Olivia's three clinicians next to a
+# property mentor.
+#
+# One tag per family member rather than a special case for Olivia, named from
+# their own first name, because there is more than one such team — Olivia is
+# the NDIS participant and Elliana's people are choir, cello and dancing.
+# "team" and not "care": the same derivation puts a property mentor on Glenn's,
+# and calling that care would be wrong.
+#
+# **Derived from the asset's own owner, never from an event's.** The tempting
+# wider rule is "an event whose person_id is this child, through its asset, to
+# that asset's provider". Measured: it finds 0 providers the asset rule misses,
+# because every event belonging to a family member sits on an asset belonging
+# to the same one. It buys nothing and it is exactly the shape of the fault
+# migration 79 was written for — a household electricity bill filed as a
+# child's item. The first household asset to get a child's event would put the
+# electricity retailer on her medical team.
+#
+# No vocabulary list of specialities anywhere in here. *20-traps*: a list that
+# has to grow once per instance is a test at the wrong altitude.
+CARE_TEAM_CTE = """
+team AS (
+  -- the asset names a provider row outright
+  SELECT lower(split_part(c.name, ' ', 1)) || ' team' AS tag,
+         pr.id AS provider_id, NULL::text AS provider_addr,
+         c.name AS member, pr.name AS provider,
+         'asset.provider_person_id' AS evidence, a.name AS via_asset,
+         true AS is_provider
+    FROM personal.asset a
+    JOIN personal.person c  ON c.id = a.person_id
+                           AND c.groups && ARRAY['family']
+    JOIN personal.person pr ON pr.id = a.provider_person_id
+   WHERE a.status = 'active'
+  UNION
+  -- the asset names a provider by address, under one of the same keys
+  -- audience._provider_audience reads, so the care tag and the attribution
+  -- can never disagree about what a provider email is
+  --
+  -- `sender_address` earns the team tag but NOT the `provider` group. It
+  -- means "this address sends the mail about this asset", which is the shape
+  -- of a mailing platform rather than a practitioner: it is how
+  -- no-reply@app.classmanager.com arrives on Elliana's dancing. That address
+  -- really is her dancing correspondent, so the tag is right; calling
+  -- ClassManager a provider is the mistake *16-skill-contacts* already names.
+  SELECT lower(split_part(c.name, ' ', 1)) || ' team',
+         NULL::bigint, lower(f.value),
+         c.name, lower(f.value),
+         'asset.facts.' || f.key, a.name,
+         f.key <> 'sender_address'
+    FROM personal.asset a
+    JOIN personal.person c ON c.id = a.person_id
+                          AND c.groups && ARRAY['family'],
+         jsonb_each_text(a.facts) AS f(key, value)
+   WHERE a.status = 'active'
+     AND f.key IN ('provider_email', 'contact_email', 'sender_address',
+                   'billing_email')
+     AND f.value LIKE '%@%'
+)"""
+
+# Only `status = 'active'`. A clinician on a closed asset is an ex-clinician,
+# and the register should say who the team is now. All 11 pairs are active
+# today, so this changes nothing yet and prevents the wrong thing later.
+CARE_REPORT_SQL = f"""
+WITH {CARE_TEAM_CTE}
+SELECT jsonb_pretty(jsonb_agg(t ORDER BY t.tag, t.provider)) FROM (
+  SELECT tag, member, provider, evidence, via_asset,
+         (SELECT id FROM personal.person p
+           WHERE p.id = team.provider_id
+              OR (team.provider_addr IS NOT NULL
+                  AND lower(p.email) = team.provider_addr)
+           LIMIT 1) AS person_id
+    FROM team
+) t;
+"""
+
+
+def care_sql() -> str:
+    """Tag each provider with whose team they are on, inside the transaction.
+
+    Done in SQL rather than from the plan, so the 448 rows the statements
+    above have just inserted are matched too — a Python-side pass would be
+    working from ids that did not exist when it read the database.
+
+    The tags are added to `groups` and never replace it: a provider is still a
+    provider, and `{{provider, 'olivia team'}}` is the point.
+
+    `provider` is added alongside the team tag, from the same evidence. An
+    asset naming somebody as its provider is the register's own statement that
+    they are one, so it is not a guess — and without it Elliana's cello
+    teacher would arrive as a `contact`, be absent from the Providers register
+    entirely, and the new chip would not help Glenn on the register he was
+    actually complaining about. `sender_address` evidence is excluded from
+    that promotion; see the CTE.
+
+    Guarded by a `@>` test over both tags at once, so a second run matches
+    nothing and updates nothing. The result is sorted and deduplicated, which
+    makes the value stable across runs rather than growing an order that
+    depends on the order rows happened to arrive.
+    """
+    return f"""
+WITH {CARE_TEAM_CTE}
+UPDATE personal.person p
+   SET groups = (SELECT array_agg(DISTINCT x ORDER BY x)
+                   FROM unnest(p.groups || t.want) x)
+  FROM (SELECT provider_id, provider_addr,
+               CASE WHEN bool_or(is_provider)
+                    THEN array_agg(DISTINCT tag) || ARRAY['provider']
+                    ELSE array_agg(DISTINCT tag) END AS want
+          FROM team GROUP BY provider_id, provider_addr) t
+ WHERE (p.id = t.provider_id
+        OR (t.provider_addr IS NOT NULL AND lower(p.email) = t.provider_addr))
+   AND NOT (p.groups @> t.want);"""
+
 EXISTING_SQL = """
 SELECT jsonb_agg(jsonb_build_object('id', id, 'addr', lower(email),
                                     'name', name, 'source', contact_source))
@@ -216,8 +341,18 @@ def plan(cands: list[dict]) -> dict:
                 "sync": owner is not None and viewer == owner,
             })
 
+    # Read with the same query the write uses, so the report cannot describe
+    # something other than what runs. The only difference is that at report
+    # time an address the populate has not inserted yet resolves to no
+    # person_id, which is itself worth printing — see report().
+    care = psql_json(CARE_REPORT_SQL)
+    about_to_exist = {r["addr"] for r in people_new}
+    for row in care:
+        row["will_match"] = bool(row.get("person_id")) or \
+            (row.get("provider") or "") in about_to_exist
+
     return {"new": people_new, "update": people_update, "views": views,
-            "skipped": skipped, "family": family}
+            "skipped": skipped, "family": family, "care": care}
 
 
 # ---------------------------------------------------------------------------
@@ -274,6 +409,7 @@ INSERT INTO personal.person_view (person_id, viewer_person_id, sync_enabled, sou
 SELECT id, {v['viewer']}, {str(v['sync']).lower()}, 'derived'
   FROM personal.person WHERE lower(email) = {_lit(v['addr'])}
 ON CONFLICT (person_id, viewer_person_id) DO NOTHING;""")
+    out.append(care_sql())
     out.append("COMMIT;")
     return "\n".join(out)
 
@@ -327,6 +463,24 @@ def report(p: dict) -> None:
         print(f"\nskipped, by reason")
         for reason, n in Counter(r for _, r in p["skipped"]).most_common():
             print(f"  {n:4}  {reason}")
+
+    print("\ncare groupings — whose team each provider is on, and the evidence")
+    by_tag: dict[str, list[dict]] = {}
+    for row in p["care"]:
+        by_tag.setdefault(row["tag"], []).append(row)
+    if not by_tag:
+        print("  none — no active asset names a provider")
+    for tag in sorted(by_tag):
+        rows = by_tag[tag]
+        providers = {r["provider"] for r in rows}
+        unmatched = {r["provider"] for r in rows if not r["will_match"]}
+        print(f"  {len(providers):4}  {tag}"
+              + (f"   ({len(unmatched)} will not match a person row)"
+                 if unmatched else ""))
+        for r in sorted(rows, key=lambda r: (r["provider"], r["evidence"])):
+            mark = " " if r["will_match"] else "!"
+            print(f"      {mark} {r['provider'][:42]:42} "
+                  f"{r['evidence']:28} {r['via_asset']}")
 
 
 def main() -> int:

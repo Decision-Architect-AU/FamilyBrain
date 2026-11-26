@@ -266,6 +266,73 @@ deal with this" is not an instruction about whose phone it belongs in.
 act on one does not exist, and building it is a separate decision with a row
 count attached.
 
+## Whose team is this provider on
+
+Glenn: *"also i care about olivias medical team.. so that is another
+customised grouping"*.
+
+**No column for this, and no schema change.** `person.groups` is already
+`text[]`, and `FRM_FACETS` in `dashboard/src/lib/frm.ts` already makes
+`groups` a filter chip on every register with the values read off the rows —
+so a grouping appears in the UI the moment a row carries the tag. What was
+missing is that the tag was on nobody. All four provider rows carried
+`{provider}` and nothing else, which is why the Providers register filed
+Olivia's three clinicians next to a property mentor.
+
+**One tag per family member, named from their own first name**, not a special
+case for Olivia: she is the NDIS participant and Elliana's people are choir,
+cello and dancing, so there is more than one such team and there will be
+more. The word is `team` and not `care`, because the same derivation puts a
+property mentor on Glenn's and calling that care would be wrong.
+
+The evidence is an **active asset belonging to that family member** that names
+a provider, either as `provider_person_id` or by address under one of the
+`provider_email` / `contact_email` / `sender_address` / `billing_email` keys
+— the same keys `audience._provider_audience` reads, so the care tag and the
+attribution can never disagree about what a provider email is. `status =
+'active'` only: a clinician on a closed asset is an ex-clinician.
+
+### The event path was measured and rejected
+
+The tempting wider rule is *an event whose `person_id` is this child, through
+its asset, to that asset's provider*. **It finds 0 providers the asset rule
+misses** — every event belonging to a family member sits on an asset belonging
+to the same one — so it buys nothing, and it is exactly the shape of the fault
+migration 79 was written for. The household electricity bill was filed as a
+child's item because her name was in the body; the first household asset to
+acquire a child's event would put the electricity retailer on her medical
+team. Not untried: measured at zero and left out.
+
+There is **no vocabulary list of specialities** driving any of this, and there
+must not be. *20-traps*: a list that has to grow once per instance is a test
+at the wrong altitude.
+
+### A provider the asset names is a provider
+
+`provider` is added alongside the team tag, from the same evidence. An asset
+naming somebody as its provider is the register's own statement that they are
+one, so it is not a guess — and without it Elliana's cello teacher arrives as
+a `contact`, is absent from the Providers register entirely, and the new chip
+does not help on the register Glenn was complaining about. It takes `provider`
+from 4 rows to 9.
+
+`sender_address` evidence is excluded from that promotion. It means "this
+address sends the mail about this asset", which is the shape of a mailing
+platform rather than a practitioner — it is how `no-reply@app.classmanager.com`
+arrives on Elliana's dancing. That address really is her dancing
+correspondent, so the team tag is right; calling ClassManager a provider is
+the mistake this document already names. It is the one row of the nine that
+stays `{contact, 'elliana team'}`.
+
+### What it leaves undone, on purpose
+
+Three of Olivia's assets name a real part of her team and no provider at all —
+**Neurology**, **Ophthalmology - Terrace Eye Centre** and **CHQ Disability
+Rehab**, each with no `provider_person_id` and no address in `facts`. They
+cannot be tagged, because there is nothing to tag. That is the right failure:
+an unrouted provider is easy to spot on the register and fix, a wrongly
+assigned clinician is not.
+
 Before any of this could be derived, `personal.email_account.owner_person_id`
 had to say whose each mailbox is. It named Shannon's and nobody else's;
 accounts 1 and 3 (`glenn_w_west@hotmail.com`, `samthemerchant@gmail.com`) are
@@ -428,7 +495,10 @@ would make a missing permission look like a household that knows nobody.
   625 view rows, 324 owned and 324 syncing, which reconciles exactly against
   the 19 people and 4 view rows it started with. It has not been run with
   `--apply`, and running it needs Glenn's agreement with those counts in front
-  of him.
+  of him. The care tagging in the same transaction would tag **9 providers —
+  3 `olivia team`, 5 `elliana team`, 1 `glenn team`** — and take the
+  `provider` group from 4 rows to 9. Run three times in one transaction it
+  reports `UPDATE 9`, `UPDATE 0`, `UPDATE 0`.
 - **Nothing reads `person_view.sync_enabled`.** The column records which
   contacts are meant to reach whose phone. No code acts on it, so no address
   book can change because of it. Writing that code is a separate change and a
