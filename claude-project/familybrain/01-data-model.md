@@ -173,6 +173,12 @@ is the shape of the fault migration 79 exists to fix. See
   one side carrying 80% or more of the traffic; the remaining 135 — the
   electricity retailer, the school, the property manager — genuinely belong to
   both, and `person_view` is where that is recorded.
+
+  **It is the correspondent and not the subject.** Olivia's physio and OT both
+  derive an owner of *Shannon*, because Shannon's mailbox is where their mail
+  arrives. `owner_person_id` answers *whose dealing is this*; the care tag
+  answers *whose team is this*. Two questions about one row, which is the
+  mistake `relationship` made by trying to answer with one column.
 - **`x_handle`** — the handle without the leading `@`, because on X the handle
   *is* the identifier and the URL is derivable from it. Constrained to X's own
   rule, 1–15 characters of letters, digits and underscore.

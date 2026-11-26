@@ -236,11 +236,30 @@ UPDATE personal.person p
         OR (t.provider_addr IS NOT NULL AND lower(p.email) = t.provider_addr))
    AND NOT (p.groups @> t.want);"""
 
+# Every column the upsert can touch, so the dry run can say which ones would
+# actually change on each existing row. 448 inserts into a 19-row table are
+# easy to reason about; the handful of UPDATEs are the part that could quietly
+# overwrite something a person typed, and a count of them is not enough to
+# tell.
 EXISTING_SQL = """
-SELECT jsonb_agg(jsonb_build_object('id', id, 'addr', lower(email),
-                                    'name', name, 'source', contact_source))
+SELECT jsonb_agg(jsonb_build_object(
+         'id', id, 'addr', lower(email), 'source', contact_source,
+         'name', name, 'organisation', organisation, 'speciality', speciality,
+         'mobile', mobile, 'phone', phone, 'address', address,
+         'last_contact', last_contact_at, 'owner', owner_person_id,
+         'groups', groups))
   FROM personal.person WHERE email LIKE '%@%';
 """
+
+# What the upsert does to each column, so the report and the SQL cannot drift:
+# 'keep' means COALESCE(existing, new) — the new value lands only on a blank.
+UPSERT_RULE = {
+    "name": "keep", "organisation": "keep", "speciality": "keep",
+    "mobile": "keep", "phone": "keep", "address": "keep",
+    "owner": "keep", "contact_source": "keep",
+    # the one column where the newer answer is the right one
+    "last_contact": "greatest",
+}
 
 
 def reach() -> dict[str, dict[int, dict]]:
@@ -328,6 +347,25 @@ def plan(cands: list[dict]) -> dict:
             if known.get("source") == "manual":
                 skipped.append((addr, f"person {known['id']} was typed by hand"))
                 continue
+            # Work out now, from the same rules the SQL uses, which columns
+            # would actually move — and say so in the report rather than
+            # leaving "5 to update" to be taken on trust.
+            changes = []
+            for col, rule in UPSERT_RULE.items():
+                old = known.get(col)
+                new = row.get("last_contact") if col == "last_contact" else \
+                    row.get("contact_source", "email_signature") \
+                    if col == "contact_source" else row.get(col)
+                if rule == "keep":
+                    if not old and new:
+                        changes.append((col, old, new))
+                elif rule == "greatest":
+                    if new and (not old or str(new) > str(old)):
+                        changes.append((col, old, new))
+            if not (known.get("groups") or []):
+                changes.append(("groups", known.get("groups"), ["contact"]))
+            row["changes"] = changes
+            row["known"] = known
             people_update.append(row)
         else:
             people_new.append(row)
@@ -463,6 +501,22 @@ def report(p: dict) -> None:
         print(f"\nskipped, by reason")
         for reason, n in Counter(r for _, r in p["skipped"]).most_common():
             print(f"  {n:4}  {reason}")
+
+    if p["update"]:
+        print(f"\nthe {len(p['update'])} existing rows that change, "
+              "column by column")
+        for r in sorted(p["update"], key=lambda r: r["addr"]):
+            k = r["known"]
+            print(f"  person {k['id']}  {k.get('name') or '(no name)'}  "
+                  f"<{r['addr']}>   contact_source="
+                  f"{k.get('source') or 'NULL'}")
+            if not r["changes"]:
+                print("      nothing changes — every column it could fill is "
+                      "already filled")
+            for col, old, new in r["changes"]:
+                print(f"      {col:14} {str(old)[:28]:28} -> {str(new)[:48]}")
+        print("      (no column with a value in it is ever replaced, except "
+              "last_contact, which takes the later date)")
 
     print("\ncare groupings — whose team each provider is on, and the evidence")
     by_tag: dict[str, list[dict]] = {}

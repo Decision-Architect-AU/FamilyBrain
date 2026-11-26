@@ -252,6 +252,15 @@ worth knowing here:
   own mailbox already has the sender's mail — nothing shares a contact across
   the household. Shannon's 70 senders get a Shannon row and no Glenn row,
   which is the whole of what Glenn asked for.
+- **The owner is the correspondent, not the subject.** Caity Spence and
+  Centre of Movement OT are Olivia's physio and OT, and both derive an owner
+  of **Shannon** — because Shannon's mailbox is the one their mail arrives in.
+  That is correct and it is not a contradiction: `owner_person_id` answers
+  *whose dealing is this*, and the care tag answers *whose team is this*. They
+  are different questions about the same row, and a single column trying to
+  answer both is the mistake `relationship` already made. Simone Seeney, the
+  speech therapist, corresponds with both of them and so has no owner at all
+  while still carrying `olivia team`.
 - **An owner is derived or left null, never defaulted.** Of 453 senders
   written, 254 are Glenn's, 70 are Shannon's, and **129 are shared** — the
   electricity retailer, the school, the property manager. Writing "Glenn"
