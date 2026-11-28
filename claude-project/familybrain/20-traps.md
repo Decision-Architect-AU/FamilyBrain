@@ -125,6 +125,21 @@ a cursor or a cache on the far side. `_ensure_task_list` now takes
 `create`, and `pull_tasks` passes `False` and returns `[]` — the honest
 answer for an account that has never been pushed to.
 
+## Google throttles a bulk delete part-way through
+
+Clearing 1,420 orphaned completed tasks off the FamilyBrain list, one API
+call each as fast as they would go, deleted 1,178 and then returned HTTP
+**403** for every one of the remaining 242. A 403 reads like a permission
+problem and is not: it is `rateLimitExceeded`, and a single delete
+immediately afterwards succeeded. Re-run at about three a second, with
+backoff, and all 242 went in one round with no failures.
+
+So for any bulk operation against a Google API: **pace it, back off rather
+than give up, re-read the remote list each round instead of working from
+the set you fetched at the start, and before concluding a 403 means you
+lack access, try exactly one call by hand.** And write the backup first —
+tasks deleted through the API do not go to a trash.
+
 ## Building from the main checkout tests the main checkout
 
 `docker compose` must be run from `C:\Users\Glenn\ClaudeCode\openclaw`,
