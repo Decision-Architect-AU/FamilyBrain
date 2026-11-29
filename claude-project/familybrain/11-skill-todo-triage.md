@@ -29,6 +29,20 @@ Never make a job out of a mailing-list footer. "Contact to stop emails",
 sender's boilerplate, not an ask of the reader — and they appear in every
 bulk email, so they recur endlessly if allowed through.
 
+**No urgency marker in the title.** The extractor used to be asked for a
+`priority`, and `high` became an `[URGENT] ` prefix. It marked almost
+everything — "[URGENT] Supervise students from 2:40 pm", "[URGENT] Order
+Uniforms by 2 December" — until 1,205 rows carried it, 343 of them copies of
+one levy. A marker on everything distinguishes nothing, and the list is a
+record to consult, not a thing that shouts. Whatever was genuinely
+time-critical already says so in its due date. The field is no longer asked
+for and the prefix is no longer written.
+
+Rows written before that still carry it, so anything that matches on titles
+has to keep tolerating it: `_plain_job_title`, `_find_duplicate_task` and
+`_ACTION_TITLE` in `email-sync/src/email_decomposer.py` all strip or accept
+the prefix, and must keep doing so while those rows are open.
+
 ## A verb is not a job
 
 The test is whether somebody can do it and then be finished. Four kinds fail

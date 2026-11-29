@@ -326,6 +326,31 @@ model following an instruction most of the time is not a filter. See
 *11-skill-todo-triage* for the four kinds and the two guards that stop the
 filter eating real work.
 
+## A decoration something else was quietly matching on
+
+The `[URGENT] ` prefix on task titles was decoration — nothing rendered it
+specially, and the weekly digest decides urgency from words like *due* and
+*expires*, not from the prefix. So removing it looked free.
+
+It was not. `_ACTION_TITLE` in `email-sync/src/email_decomposer.py` decides
+whether a title is a job *arising from* an event or the event itself, and
+gets it wrong in a way that matters: a job that looks like an event can
+supersede the event it is about, leaving the chore on the calendar and
+burying the appointment. It matched either a leading `[URGENT]` **or** one
+of twenty-two verbs — and "Attend Neurology Review", "Contact Hospital if
+Unavailable", "Notify if can't attend" and "Supervise students from 2:40 pm"
+were all matching on the prefix, because `attend`, `contact`, `notify` and
+`supervise` were never in the verb list. Dropping the prefix would have
+quietly re-armed a bug that already has its own entry here.
+
+**Before deleting a field, grep for every reader of it, and read what each
+one does with it.** The dangerous reader is not the one that displays the
+value; it is the one that branches on its presence. The verb list has since
+been widened to what the live titles actually open with, and both engines
+were checked together — Python's `re` decides the incoming title, Postgres
+decides which rows it is compared against, and the patterns differ by
+`\b` versus `\y`, so a title can be an action on one side and not the other.
+
 ## A trigger nobody clears
 
 `next_update_at` means "revisit this row at this time". `appointment_updater`

@@ -367,8 +367,7 @@ _FALLBACK_PROMPT = (
     + _COMMON_FIELDS +
     "  -- extra fields for specific types:\n"
     '  calendar_event: "end_date" (only if it genuinely runs multiple days), "location", "meeting_url"\n'
-    '  payment: "amount" exactly as written or null, "biller", "reference" or null\n'
-    '  task: "priority": "high"|"normal"\n\n'
+    '  payment: "amount" exactly as written or null, "biller", "reference" or null\n\n'
     "Type selection rules:\n"
     "- calendar_event: a booked appointment, meeting, deadline, or any document with a\n"
     "  date — one event per distinct date. An offer to meet, a booking link, a time still\n"
@@ -425,7 +424,6 @@ _ROUTE_PROMPTS = {
         'Extract what this email asks the reader to do, as JSON: {{"items": [...]}}\n'
         'Each item has "type": "task", plus:\n'
         + _COMMON_FIELDS +
-        '  "priority": "high" or "normal"\n'
         "\nRules:\n"
         "- Only an explicit ask: \"please sign and return\", \"submit by Friday\".\n"
         "- General information, greetings and passive reminders are not tasks.\n"
@@ -874,7 +872,7 @@ def _looks_like_a_bill(title: str, detail: str) -> bool:
 
 
 def _create_task_event(cur, email_id: int, title: str, detail: str,
-                        date_str: str | None, priority: str = "normal") -> int:
+                        date_str: str | None) -> int:
     """
     Increment 5 — task items become personal.event(event_type='task') rows,
     not personal.note. Confirmed live before this change: the channel/sync
@@ -902,7 +900,19 @@ def _create_task_event(cur, email_id: int, title: str, detail: str,
         except ValueError:
             pass
 
-    display_title = f"[URGENT] {title}" if priority == "high" else title
+    # No urgency marker in the title. The extractor called almost
+    # everything high — "[URGENT] Supervise students from 2:40 pm",
+    # "[URGENT] Order Uniforms by 2 December" — so the prefix stopped
+    # distinguishing anything and became the loudest word on a list where
+    # 1,205 rows carried it. A marker that is on everything is not a marker,
+    # and the calendar is a record to consult, not a thing that shouts. What
+    # was genuinely time-critical already says so: the due date.
+    #
+    # The readers that strip the prefix stay — `_plain_job_title`,
+    # `_find_duplicate_task` and `_ACTION_TITLE` — because the rows written
+    # before this change still carry it and still have to dedupe and match
+    # against rows written after.
+    display_title = title
 
     existing = _find_duplicate_task(cur, display_title, effective_date)
     if existing:
@@ -1548,11 +1558,24 @@ def _enrich_asset_from_confirmed(cur, asset_id: int, confirmed_item: dict,
 # Note the bracket form is matched without a trailing \b: there is no word
 # boundary between "]" and the space in "[URGENT] Return ...", so requiring one
 # silently excluded the very titles this exists to catch.
+# The bracket alternative stays for the 1,205 rows written while
+# _create_task_event still prefixed titles with it; they have to keep
+# matching the ones written after it stopped.
+#
+# The verbs below are what the live data opens with, not a guess: every one
+# appears at least twice among the email-born tasks, except `supervise` and
+# `repay`, seen on rows that came in from Google Tasks. The list was short
+# enough before only because the prefix was carrying the titles it misses —
+# "Attend Neurology Review", "Contact Hospital if Unavailable", "Notify if
+# can't attend" are all jobs about an event, and all of them were matching
+# on "[URGENT]" rather than on their verb.
 _ACTION_TITLE_SQL = (
     r'^\s*(?:\[?urgent\]?[:\s]|'
     r'(?:volunteer|return|sign|submit|confirm|book|pay|renew|rsvp|register|'
     r'bring|order|collect|drop off|pick up|send|complete|review|check|'
-    r'arrange|organise|organize)\b)'
+    r'arrange|organise|organize|'
+    r'adjust|apply|attend|call|cancel|clarify|contact|get|join|notify|print|'
+    r'provide|reply|repay|reschedule|respond|seek|share|supervise|verify)\b)'
 )
 _ACTION_TITLE = re.compile(_ACTION_TITLE_SQL, re.I)
 
@@ -2510,11 +2533,10 @@ def _process_one_email(email: dict, accounts: list[dict], calendar_source: str) 
                             print(f"[decompose] '{title[:50]}' is {not_job} "
                                   f"— dropped")
                             continue
-                        priority = item.get("priority", "normal")
                         # Say the job, not that a reminder about it is wanted.
                         title = _plain_job_title(title)
                         task_event_id = _create_task_event(wcur, email_id, title, detail,
-                                                            item.get("date"), priority)
+                                                            item.get("date"))
                         # Tie it to the appointment it is about, so the job and
                         # the thing it is for can find each other.
                         _link_task_to_event(wcur, task_event_id, title, detail,
