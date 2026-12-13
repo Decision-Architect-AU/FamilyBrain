@@ -44,10 +44,18 @@ services:
     container_name: familybrain-dashboard
     profiles: [core, normal, podcast]
     restart: unless-stopped
+    # The Windows host, where Ollama and the OpenVINO server run. Written
+    # into /etc/hosts rather than left to DNS: email-sync mounts its own
+    # resolv.conf and sets `dns:`, and with that in place Docker's embedded
+    # resolver does not answer host.docker.internal, though the ingestor's
+    # default resolver does. `host-gateway` is recomputed by Docker, so it
+    # follows the WSL2 bridge wherever it moves.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: postgresql://${DASHBOARD_DB_USER:-dashboard_ro}:${DASHBOARD_DB_PASSWORD:?required}@postgres:5432/openclaw
       COMMENTOS_DATABASE_URL: postgresql://commentos:${COMMENTOS_DB_PASSWORD:?required}@postgres:5432/openclaw
-      OLLAMA_URL: http://172.23.96.1:11434
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       COMMENTOS_MODEL: qwen2.5:14b
       MODE_FILE: /shared/current_mode
       WA_AGENT_URL: http://wa-agent:4002
@@ -87,10 +95,18 @@ services:
     container_name: familybrain-ingestor
     profiles: [core, normal, podcast]
     restart: unless-stopped
+    # The Windows host, where Ollama and the OpenVINO server run. Written
+    # into /etc/hosts rather than left to DNS: email-sync mounts its own
+    # resolv.conf and sets `dns:`, and with that in place Docker's embedded
+    # resolver does not answer host.docker.internal, though the ingestor's
+    # default resolver does. `host-gateway` is recomputed by Docker, so it
+    # follows the WSL2 bridge wherever it moves.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: postgresql://${CURATOR_DB_USER:-curator}:${CURATOR_DB_PASSWORD:?required}@postgres:5432/openclaw
       AUDIT_SERVICE_URL: http://audit-logger:4000
-      OLLAMA_URL: http://172.23.96.1:11434
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       MODEL_PARSER_1ST:   ${MODEL_PARSER_1ST:-qwen2.5:3b}
       MODEL_PARSER_2ND:   ${MODEL_PARSER_2ND:-qwen2.5:14b}
       MODEL_PARSER_DEEP:  ${MODEL_PARSER_DEEP:-OpenVINO/Qwen3.6-35B-A3B-int4-ov}
@@ -145,9 +161,17 @@ services:
     container_name: familybrain-wa-agent
     profiles: [normal]
     restart: unless-stopped
+    # The Windows host, where Ollama and the OpenVINO server run. Written
+    # into /etc/hosts rather than left to DNS: email-sync mounts its own
+    # resolv.conf and sets `dns:`, and with that in place Docker's embedded
+    # resolver does not answer host.docker.internal, though the ingestor's
+    # default resolver does. `host-gateway` is recomputed by Docker, so it
+    # follows the WSL2 bridge wherever it moves.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: postgresql://${CURATOR_DB_USER:-curator}:${CURATOR_DB_PASSWORD:?required}@postgres:5432/openclaw
-      OLLAMA_URL: http://172.23.96.1:11434
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       MODEL_PARSER_1ST:   ${MODEL_PARSER_1ST:-qwen2.5:3b}
       MODEL_PARSER_2ND:   ${MODEL_PARSER_2ND:-qwen2.5:14b}
       MODEL_PARSER_DEEP:  ${MODEL_PARSER_DEEP:-OpenVINO/Qwen3.6-35B-A3B-int4-ov}
@@ -156,7 +180,7 @@ services:
       AGENT_MODEL: ${MODEL_PARSER_2ND:-qwen2.5:14b}
       EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
       INGESTOR_URL: http://ingestor:4001
-      WHISPER_URL: http://172.23.96.1:11435
+      WHISPER_URL: ${WHISPER_URL:-http://host.docker.internal:11435}
       WHISPER_MODEL: ${WHISPER_MODEL:-whisper-small}
       WA_SEARCH_TOP_K: ${WA_SEARCH_TOP_K:-5}
       WA_MAX_HISTORY: ${WA_MAX_HISTORY:-6}
@@ -234,10 +258,18 @@ services:
     container_name: familybrain-scraper
     profiles: [normal]
     restart: unless-stopped
+    # The Windows host, where Ollama and the OpenVINO server run. Written
+    # into /etc/hosts rather than left to DNS: email-sync mounts its own
+    # resolv.conf and sets `dns:`, and with that in place Docker's embedded
+    # resolver does not answer host.docker.internal, though the ingestor's
+    # default resolver does. `host-gateway` is recomputed by Docker, so it
+    # follows the WSL2 bridge wherever it moves.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: postgresql://${SCRAPER_DB_USER:-scraper}:${SCRAPER_DB_PASSWORD:?required}@postgres:5432/openclaw
       AUDIT_SERVICE_URL: http://audit-logger:4000
-      OLLAMA_URL: http://172.23.96.1:11434
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       SCRAPE_SUBURBS: ${SCRAPE_SUBURBS:-Brisbane,QLD}
       SCRAPE_MIN_BEDS: ${SCRAPE_MIN_BEDS:-3}
       SCRAPE_MAX_PRICE: ${SCRAPE_MAX_PRICE:-1500000}
@@ -260,9 +292,17 @@ services:
     restart: unless-stopped
     ports:
       - "4004:4004"
+    # The Windows host, where Ollama and the OpenVINO server run. Written
+    # into /etc/hosts rather than left to DNS: email-sync mounts its own
+    # resolv.conf and sets `dns:`, and with that in place Docker's embedded
+    # resolver does not answer host.docker.internal, though the ingestor's
+    # default resolver does. `host-gateway` is recomputed by Docker, so it
+    # follows the WSL2 bridge wherever it moves.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: postgresql://commentos:${COMMENTOS_DB_PASSWORD:?required}@postgres:5432/openclaw
-      OLLAMA_URL: http://172.23.96.1:11434
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       EMBED_MODEL: nomic-embed-text
       REASON_MODEL: qwen2.5:3b
       DRAFT_MODEL: qwen2.5:3b
@@ -279,10 +319,18 @@ services:
     container_name: familybrain-agents
     profiles: [normal]
     restart: unless-stopped
+    # The Windows host, where Ollama and the OpenVINO server run. Written
+    # into /etc/hosts rather than left to DNS: email-sync mounts its own
+    # resolv.conf and sets `dns:`, and with that in place Docker's embedded
+    # resolver does not answer host.docker.internal, though the ingestor's
+    # default resolver does. `host-gateway` is recomputed by Docker, so it
+    # follows the WSL2 bridge wherever it moves.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: postgresql://${AGENTS_DB_USER:-pr_agent}:${AGENTS_DB_PASSWORD:?required}@postgres:5432/openclaw
       AUDIT_SERVICE_URL: http://audit-logger:4000
-      OLLAMA_URL: http://172.23.96.1:11434
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       MODEL_PARSER_1ST:   ${MODEL_PARSER_1ST:-qwen2.5:3b}
       MODEL_PARSER_2ND:   ${MODEL_PARSER_2ND:-qwen2.5:14b}
       MODEL_PARSER_DEEP:  ${MODEL_PARSER_DEEP:-OpenVINO/Qwen3.6-35B-A3B-int4-ov}
@@ -336,11 +384,19 @@ services:
     container_name: familybrain-podcast-agents
     profiles: [podcast]
     restart: unless-stopped
+    # The Windows host, where Ollama and the OpenVINO server run. Written
+    # into /etc/hosts rather than left to DNS: email-sync mounts its own
+    # resolv.conf and sets `dns:`, and with that in place Docker's embedded
+    # resolver does not answer host.docker.internal, though the ingestor's
+    # default resolver does. `host-gateway` is recomputed by Docker, so it
+    # follows the WSL2 bridge wherever it moves.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: postgresql://${PODCAST_DB_USER:-podcast_agent}:${PODCAST_DB_PASSWORD:?required}@postgres:5432/openclaw
       AUDIT_SERVICE_URL: http://audit-logger:4000
-      OLLAMA_URL: http://172.23.96.1:11434
-      WHISPER_URL: http://172.23.96.1:11434
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      WHISPER_URL: ${WHISPER_URL:-http://host.docker.internal:11434}
       TTS_URL: http://tts:5500
     depends_on:
       postgres:
@@ -360,10 +416,18 @@ services:
     container_name: familybrain-graph-api
     profiles: [normal]
     restart: unless-stopped
+    # The Windows host, where Ollama and the OpenVINO server run. Written
+    # into /etc/hosts rather than left to DNS: email-sync mounts its own
+    # resolv.conf and sets `dns:`, and with that in place Docker's embedded
+    # resolver does not answer host.docker.internal, though the ingestor's
+    # default resolver does. `host-gateway` is recomputed by Docker, so it
+    # follows the WSL2 bridge wherever it moves.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: postgresql://${CURATOR_DB_USER:-curator}:${CURATOR_DB_PASSWORD:?required}@postgres:5432/openclaw
       AGE_GRAPH_NAME: ${AGE_GRAPH_NAME:-personal_graph}
-      OLLAMA_URL: http://172.23.96.1:11434
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       MODEL_PARSER_2ND:  ${MODEL_PARSER_2ND:-qwen2.5:14b}
       EXTRACT_MODEL: ${MODEL_PARSER_2ND:-qwen2.5:14b}
     ports:
@@ -413,6 +477,14 @@ services:
     container_name: familybrain-email-sync
     profiles: [normal]
     restart: unless-stopped
+    # The Windows host, where Ollama and the OpenVINO server run. Written
+    # into /etc/hosts rather than left to DNS: email-sync mounts its own
+    # resolv.conf and sets `dns:`, and with that in place Docker's embedded
+    # resolver does not answer host.docker.internal, though the ingestor's
+    # default resolver does. `host-gateway` is recomputed by Docker, so it
+    # follows the WSL2 bridge wherever it moves.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: postgresql://${CURATOR_DB_USER:-curator}:${CURATOR_DB_PASSWORD:?required}@postgres:5432/openclaw
 
@@ -462,7 +534,7 @@ services:
 
       # Financial document filing
       FINANCIALS_DIR: /financials
-      OLLAMA_URL:     http://172.23.96.1:11434
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       MODEL_PARSER_1ST:   ${MODEL_PARSER_1ST:-qwen2.5:3b}
       MODEL_PARSER_2ND:   ${MODEL_PARSER_2ND:-qwen2.5:14b}
       MODEL_PARSER_DEEP:  ${MODEL_PARSER_DEEP:-OpenVINO/Qwen3.6-35B-A3B-int4-ov}
