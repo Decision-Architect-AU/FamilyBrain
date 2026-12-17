@@ -71,6 +71,28 @@ cleanup has. A contact FamilyBrain wrote carries a marker (an Outlook
 category, or a line in `personalNotes`), and the reader **skips its own
 marked rows** rather than counting them as evidence.
 
+### Our own mailboxes are senders too
+
+`personal.email_message.from_address` carries the household's own addresses,
+because mail the family sends comes back in — self-copies, sent-items sync, a
+thread everybody is on. Measured: **1,237 ingested messages from
+`glenn_w_west@hotmail.com`, 1,152 from `shannon.garner@gmail.com`, 442 from
+`samthemerchant@gmail.com`**. None of them is somebody the household deals
+with, so the candidate query excludes every address in
+`personal.email_account`.
+
+That had to be fixed before the first apply could commit, and only one of the
+three was stopped on purpose. `shannon.garner@gmail.com` matches person 3, so
+the populate tried to write Shannon as a contact seen by Shannon and
+`person_view_not_self` refused the whole transaction — the guard doing its
+job. The other two were saved by accident: `samthemerchant@gmail.com` cleared
+the ingest ratio at 0.90 and reached the candidate set, dropped only because
+no signature in that mail names anybody, and `glenn_w_west@hotmail.com` sits
+at 0.43 against a `MIN_RATIO` of 0.5 — raise the ingest rate on that mailbox
+and it becomes a contact. Neither matches a person row by email, because
+Glenn's row carries no address, so either would have arrived as a **new
+person: a second Glenn in the register**.
+
 ## How a contact gets in
 
 Four stages, and the point of separating them is that each can be wrong on
@@ -496,27 +518,30 @@ would make a missing permission look like a household that knows nobody.
 
 ## What is not done
 
-- **Nothing has been written to `personal.person` yet, but the path exists
-  now.** `populate_contacts.py` is built, its SQL has been executed against
-  the live database inside a transaction and rolled back, and it reports what
-  it would do: **448 people to create, 5 to update, 621 view rows, 28 senders
-  skipped**. Inside that rolled-back transaction the register read 467 people,
-  625 view rows, 324 owned and 324 syncing, which reconciles exactly against
-  the 19 people and 4 view rows it started with. It has not been run with
-  `--apply`, and running it needs Glenn's agreement with those counts in front
-  of him. The care tagging in the same transaction would tag **9 providers —
-  3 `olivia team`, 5 `elliana team`, 1 `glenn team`** — and take the
-  `provider` group from 4 rows to 9. Run three times in one transaction it
-  reports `UPDATE 9`, `UPDATE 0`, `UPDATE 0`.
+- **The register is populated.** `populate_contacts.py --apply` was run on
+  17 December 2026, with the counts agreed in front of it: **455 people
+  created, 5 updated, 629 view rows, 26 senders skipped**. The register now
+  holds **474 people and 633 view rows, 329 of them syncing** — 257 Glenn's,
+  72 Shannon's, and 131 senders left shared with no owner because "both of
+  them deal with this" is not an instruction about whose phone it belongs in.
+  The FRM reads 4 on Family contacts, 9 on Providers and 461 on Contacts. The
+  care tagging in the same transaction reported `UPDATE 9` — 3 `olivia team`,
+  5 `elliana team`, 1 `glenn team` — and took the `provider` group from 4 rows
+  to 9. **Run again it reports 0 to create and 0 to update, and touches
+  nothing**: `max(updated_at)` does not move, which is the check that matters,
+  because an existing row with nothing to fill is now left alone rather than
+  upserted into the values it already holds.
 - **Nothing reads `person_view.sync_enabled`.** The column records which
   contacts are meant to reach whose phone. No code acts on it, so no address
   book can change because of it. Writing that code is a separate change and a
   separate agreement.
-- **The 28 skipped senders have no name in their mail at all.** Not a bug to
+- **The 26 skipped senders have no name in their mail at all.** Not a bug to
   fix by lowering the bar — a row nobody can read is worse than a sender the
   register has not heard of.
-- **`person_view` holds 4 rows, and they are the two grandparents.** Ray West
-  and Meg West against Olivia and Elliana, moved out of
+- **The canonical `relationship` still carries the children's word.** Ray
+  West is `grandfather` and Meg West is `grandmother`, which is how the
+  original four `person_view` rows read them — against Olivia and Elliana,
+  moved out of
   `person.relationship` where they had been standing in for everybody's
   viewpoint. The canonical `relationship` was left as it was rather than
   rewritten to Glenn's word, because nothing in the register knows whether Ray

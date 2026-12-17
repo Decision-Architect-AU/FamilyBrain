@@ -380,6 +380,29 @@ were checked together — Python's `re` decides the incoming title, Postgres
 decides which rows it is compared against, and the patterns differ by
 `\b` versus `\y`, so a title can be an action on one side and not the other.
 
+## Your own mailbox is a sender too
+
+Every derivation that reads `personal.email_message.from_address` sees the
+household's own addresses, because mail the family sends comes back into the
+mailboxes it was sent from — self-copies, sent-items sync, a thread everybody
+is on. It is not a trickle: 1,237 ingested messages from one of them, 1,152
+from another, 442 from the third. A rule about "who we hear from" counts the
+family as somebody the family hears from.
+
+The register's populate hit this and **one of the three was stopped by a
+guard; the other two were saved by luck**. The one that matched a person row
+tried to write that person as a contact seen by herself, and a check
+constraint refused the transaction. Of the other two, one was dropped only
+because no signature in that mail names anybody, and one sat a hundredth
+under an ingest-ratio threshold. Both would otherwise have been created as new
+people — a second and third row for someone already in the register.
+
+**A guard that catches one case is not a guard against the class.** When one
+instance of a fault is refused loudly, look for its siblings before being
+reassured: they are usually in the same query, and they are usually quieter.
+Exclude `personal.email_account` where the candidates are chosen rather than
+where they are written.
+
 ## A trigger nobody clears
 
 `next_update_at` means "revisit this row at this time". `appointment_updater`
