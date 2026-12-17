@@ -17,6 +17,7 @@ OpenVINO-backed inference server. Runs on the Windows host (not in Docker) and s
 | qwen2.5:3b | AUTO:GPU,CPU (INT4) | Fast classification, Pass 1 extraction, triage |
 | qwen2.5:32b | GPU,CPU (INT4) | Deep extraction (Pass 3, opt-in) |
 | OpenVINO/Qwen3.6-35B-A3B-int4-ov | GPU (INT4, VLM export) | Concept audit (nightly), optional deep-reasoning chat |
+| OpenVINO/Qwen4-35B-A3B-int4-ov | GPU (INT4, VLM export) | Same role, newer generation — 38 GB export |
 | nomic-embed-text | NPU | Semantic embeddings (768-dim) |
 | ms-marco-reranker | NPU (INT8) | Cross-encoder reranking of search candidates |
 | whisper-small | CPU | Speech-to-text transcription |
@@ -34,6 +35,30 @@ For 32b model support (requires 96 GB RAM):
 ```bat
 start_32b.bat
 ```
+
+## The two 35B VLMs
+
+Both `OpenVINO/Qwen3.6-35B-A3B-int4-ov` and `OpenVINO/Qwen4-35B-A3B-int4-ov`
+are registered and fill the same role. Qwen 4's export is 38 GB against
+Qwen 3.6's 19 GB, because it ships two submodels the older one does not — an
+ngram embeddings model of 20.8 GB for speculative decoding, and a 0.4 GB
+multi-token-prediction model — on top of an 18.2 GB language model of much
+the same size as Qwen 3.6's.
+
+Whether `VLMPipeline` pulls those extra submodels onto the GPU with the
+language model decides whether the pair fits. **The startup log is the
+answer**, and it is the only answer worth trusting:
+
+```
+[registry] Loading VLM OpenVINO/Qwen4-35B-A3B-int4-ov on GPU...
+[registry] ✓ OpenVINO/Qwen4-35B-A3B-int4-ov (vlm, text-only) ready
+```
+
+A `[registry] ✗ Failed to load` line instead is survivable — `load_registry`
+catches per-model exceptions and carries on, so one model that will not fit
+cannot stop the others from loading, and it cannot stop the server coming up.
+If the two will not coexist, comment out the Qwen 3.6 entry rather than the
+Qwen 4 one.
 
 ## Model preparation
 
