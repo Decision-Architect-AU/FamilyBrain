@@ -40,9 +40,13 @@ it and reports `class_is_manual`.
 | `second` | partial business, or standing in for somebody | given + family name, and the company | no |
 | `third` | generic, no-reply and receipt-tracking addresses | nothing — these are not people | never |
 
-As the register stands: **13 family, 97 first, 111 second, 253 third**, and
-`personal.contact_for_phone` is the 110 of those that belong in a phone,
-ordered by surname.
+As the register stands, after the name recovery and the merge below ran:
+**446 people — 13 family, 103 first, 122 second, 208 third**, and
+`personal.contact_for_phone` is the 116 of those that belong in a phone,
+ordered by surname. Before both passes it was 474 rows at 13 / 97 / 111 /
+253: the merge took 28 rows that were one company's several addresses, and
+the name recovery moved 17 rows out of third class by giving them back
+their names.
 
 Read that shape before changing the rules. Four fifths of what the derivation
 found is machinery, and the fault the classes exist to fix is that all 474
@@ -87,13 +91,27 @@ the company with a suburb appended is the branch, not a person called Robina.
 ### Third class is read by company, not by person
 
 ```sql
-SELECT * FROM personal.company_addresses WHERE company ILIKE '%propertyme%';
+SELECT * FROM personal.company_addresses WHERE domain LIKE '%propertyme%';
 ```
 
-`personal.company_addresses` gathers third-class addresses under their
-company with the addresses in an array and the date last heard from. That is
-the only way they are meant to be read — the answer to "what have I had from
-xyz", not a list of people. They are never synced anywhere.
+`personal.company_addresses` groups **every** address the household has heard
+from by the sender's registrable domain — the ones folded into
+`personal.contact_email` included — and reports how many are role addresses
+and how many are per-message tracking. Built before the merge existed it read
+only the primary address on each row, which meant that the moment the merge
+ran it showed Booking.com with three addresses while the register held ten:
+the one view whose whole job is "what emails do I have from xyz" was the one
+place the folded addresses had disappeared from.
+
+It groups on the domain and not on `organisation`, because that column is
+derived and **113 rows carry an organisation that contradicts their own email
+domain** — `brokersupport@thesavingscentre.com.au` is filed under Corelogic.
+For the same reason the `company` label is only ever a name the domain
+corroborates; where none does, the domain stands as its own label. Better to
+read `thesavingscentre.com.au` than to call nine brokers Corelogic on the word
+of one mis-attributed row.
+
+Third-class rows are never synced anywhere.
 
 ### The name, split
 
@@ -136,7 +154,9 @@ had the real answer the whole time:
 | `Dewr` | `WEST,Shannon` |
 | `Lea, Petina`, `CURTIS, Camille` | the girls' own teachers, surname-first |
 
-**17 rows** would be renamed, all 17 currently third class. The class is
+**17 rows were renamed**, all 17 third class before it ran; 6 became first
+class and 11 second. A second run proposes nothing, which is the check
+that matters. The class is
 computed from the name, so correcting the name reclassifies the row — nothing
 else has to be told, and so nothing can be told and then forgotten.
 
@@ -148,8 +168,10 @@ typed outranks a name read out of a header.
 ## Merging the rows that are one company
 
 `scripts/merge_contacts.py` — dry run by default, `--apply` in one
-transaction. **28 rows fold into 17 companies**, out of 115 that are foldable
-at all.
+transaction. **28 rows were folded into 17 companies**, out of 115 that were
+foldable at all; a second run folds nothing. Booking.com went from eight
+rows to one with five per-message tracking addresses kept against it, Ailo
+from four to one, Macquarie and Firstmac from three each to one.
 
 Three restrictions, each put there by a dry run that proposed something
 awful. Read them before loosening any of them.
