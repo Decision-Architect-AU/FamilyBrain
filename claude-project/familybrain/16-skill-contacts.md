@@ -24,6 +24,91 @@ sender the brain can attribute correctly**, and when this was first measured,
 four assets carried a provider email while the brain routinely ingested mail
 from 478 senders. The register was the bottleneck, not the rules.
 
+## What counts as a contact, and which kind
+
+Four classes. `personal.contact` is `personal.person` with them applied, and
+`contact_class` is **computed on read, never stored** — 111 second-class rows
+are a phone number away from first class and the FRM is where somebody types
+one, so a written-down class would be wrong the moment it was typed. To
+overrule a rule, set `manual_overrides->>'contact_class'`; the view prefers
+it and reports `class_is_manual`.
+
+| Class | What it is | Required | Phone |
+|---|---|---|---|
+| `family` | the household and the extended family | given + family name, `relationship` | **yes** |
+| `first` | people the household does business with | given + family name **separate from the company**, and a phone | **yes** |
+| `second` | partial business, or standing in for somebody | given + family name, and the company | no |
+| `third` | generic, no-reply and receipt-tracking addresses | nothing — these are not people | never |
+
+As the register stands: **13 family, 98 first, 111 second, 252 third**, and
+`personal.contact_for_phone` is the 111 of those that belong in a phone,
+ordered by surname.
+
+Read that shape before changing the rules. Four fifths of what the derivation
+found is machinery, and the fault the classes exist to fix is that all 474
+rows sat on one page looking equally like people the family deals with.
+
+### The three tests, each answerable on its own
+
+A disagreement should be able to name which test it is with, so each is its
+own function rather than one clause nobody can argue with.
+
+- **`personal.name_is_a_person(name, organisation)`** — two capitalised
+  words, not the company under any spelling, no business or job-title word.
+  Deliberately strict: a wrong person is worse than an unknown one, because
+  the register decides who a notice concerns.
+- **`personal.email_is_generic(email)`** — the local part names a function:
+  `no-reply@`, `accounts@`, `bookings@`, `customercare@`. Mail from it is
+  worth keeping; a reply to it is not.
+- **`personal.email_is_tracking(email)`** — minted for one message, six or
+  more digits or twelve hex characters in the local part. It will never be
+  reachable again.
+
+### The address does not outrank the person
+
+A generic or tracking address only decides the class when the row is **not**
+otherwise a person we could ring. A real-estate agent reached through
+`mdrealty@email.propertyme.com` is still that agent: the address is unusable,
+the contact is not. Applying the address test first put 21 real people in
+third class.
+
+### A squeezed company name is still the company
+
+`organisation` is full of domain squeezes, because that is where most of them
+came from — the sender's domain with the dots removed. Comparing `name` to
+`organisation` as plain strings therefore missed every case where the two
+were spelled differently, and "Active Ability" against `Activeability`,
+"Virgin Australia" against `Virginaustralia` and "Brazilian Butterfly Robina"
+against `Brazilianbutterfly` were all classed **first** and sat in the phone
+list between Acosta and Adams, phone numbers and all. `personal.squeeze()`
+strips everything but letters and digits, and containment counts as identity:
+the company with a suburb appended is the branch, not a person called Robina.
+
+### Third class is read by company, not by person
+
+```sql
+SELECT * FROM personal.company_addresses WHERE company ILIKE '%propertyme%';
+```
+
+`personal.company_addresses` gathers third-class addresses under their
+company with the addresses in an array and the date last heard from. That is
+the only way they are meant to be read — the answer to "what have I had from
+xyz", not a list of people. They are never synced anywhere.
+
+### The name, split
+
+`given_name` and `family_name` exist because first class is defined by having
+both, and because a phone sorts on a surname and `name` cannot be sorted.
+Filled only for rows `name_is_a_person` accepts — **240 of 474**, less the 19
+that the squeeze rule later took back. Null means *not established*, never
+that somebody has no surname. The first token is the given name and
+everything after it the family name, so "Sandrena De Smaele" keeps `De
+Smaele` together: a middle name counted into the surname still sorts
+somewhere findable, a surname thrown away does not.
+
+The same statement runs at the end of `populate_contacts.py`, so a contact
+arriving tomorrow is split on arrival rather than waiting for a backfill.
+
 ## Where a contact comes from
 
 In order of how much the system should trust it.
