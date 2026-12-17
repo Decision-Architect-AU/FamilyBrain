@@ -180,7 +180,10 @@ services:
       AGENT_MODEL: ${MODEL_PARSER_2ND:-qwen2.5:14b}
       EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
       INGESTOR_URL: http://ingestor:4001
-      WHISPER_URL: ${WHISPER_URL:-http://host.docker.internal:11435}
+      # 11434, not 11435: the inference server serves
+      # /v1/audio/transcriptions alongside /api/generate. PORT_MAP used
+      # to describe two servers on the host and there is one.
+      WHISPER_URL: ${WHISPER_URL:-http://host.docker.internal:11434}
       WHISPER_MODEL: ${WHISPER_MODEL:-whisper-small}
       WA_SEARCH_TOP_K: ${WA_SEARCH_TOP_K:-5}
       WA_MAX_HISTORY: ${WA_MAX_HISTORY:-6}
