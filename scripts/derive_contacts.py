@@ -106,6 +106,26 @@ WITH sender AS (
          mode() WITHIN GROUP (ORDER BY from_name)                   AS from_name
     FROM personal.email_message
    WHERE from_address LIKE '%@%'
+     -- Not the household's own mailboxes. Mail the family sent comes back
+     -- into them -- self-copies, sent-items sync, a thread everybody is on
+     -- -- so each is a sender here, and a busy one: 1,237 ingested from
+     -- glenn_w_west@hotmail.com, 1,152 from shannon.garner@gmail.com, 442
+     -- from samthemerchant@gmail.com. None of them is somebody the
+     -- household deals with.
+     --
+     -- Left in, only one of the three was stopped on purpose:
+     -- shannon.garner@gmail.com matches person 3, so the populate tried to
+     -- write Shannon as a contact seen by Shannon and person_view_not_self
+     -- refused the whole transaction. The other two were saved by accident.
+     -- samthemerchant@gmail.com cleared the ingest ratio at 0.90 and reached
+     -- the candidate set; it was dropped only because no signature in that
+     -- mail names anybody, which is luck, not a rule. And
+     -- glenn_w_west@hotmail.com sits at 0.43, just under MIN_RATIO -- raise
+     -- the ingest rate on that mailbox and it becomes a contact. Neither
+     -- matches a person row by email, so either would have been created as
+     -- a new person: a second Glenn in the register.
+     AND lower(from_address) NOT IN (SELECT lower(email_address)
+                                       FROM personal.email_account)
    GROUP BY 1
 ),
 allowed AS (

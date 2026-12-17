@@ -243,7 +243,10 @@ UPDATE personal.person p
 # tell.
 EXISTING_SQL = """
 SELECT jsonb_agg(jsonb_build_object(
-         'id', id, 'addr', lower(email), 'source', contact_source,
+         'id', id, 'addr', lower(email),
+         -- Named for the column, because UPSERT_RULE and the change
+         -- detector look it up by the column's own name.
+         'contact_source', contact_source,
          'name', name, 'organisation', organisation, 'speciality', speciality,
          'mobile', mobile, 'phone', phone, 'address', address,
          'last_contact', last_contact_at, 'owner', owner_person_id,
@@ -344,7 +347,7 @@ def plan(cands: list[dict]) -> dict:
             # Never overwrite something a person typed. contact_source
             # 'manual' is the record of that, and migration 79 added it for
             # exactly this moment.
-            if known.get("source") == "manual":
+            if known.get("contact_source") == "manual":
                 skipped.append((addr, f"person {known['id']} was typed by hand"))
                 continue
             # Work out now, from the same rules the SQL uses, which columns
@@ -371,6 +374,14 @@ def plan(cands: list[dict]) -> dict:
             people_new.append(row)
 
         for viewer in sorted(seen):
+            # Nobody needs a view of themselves, which is what
+            # person_view_not_self says and what aborted the first apply.
+            # The candidate query no longer offers a household mailbox, so
+            # this should be unreachable; it stays because the cost of being
+            # wrong about that is a transaction that fails after the report
+            # has already been read and agreed to.
+            if row.get("id") == viewer:
+                continue
             views.append({
                 "addr": addr, "viewer": viewer,
                 "viewer_name": family[viewer],
@@ -412,7 +423,15 @@ def write_sql(p: dict) -> str:
     somebody on a list they do not belong on and nothing contradicts it after.
     """
     out = ["BEGIN;"]
-    for r in p["new"] + p["update"]:
+    # An existing row with nothing to fill is left alone rather than
+    # upserted into the values it already holds. trg_person_updated
+    # stamps updated_at on every row an UPDATE touches, and updated_at
+    # is read here as "when were we last told" -- measured by it, 76 of
+    # 78 stale jobs once looked freshly active because somebody had been
+    # working on the pipeline. A second run of this script used to
+    # re-stamp 460 rows and move nothing. See 20-traps, "No-op upserts
+    # that are not no-ops".
+    for r in p["new"] + [u for u in p["update"] if u["changes"]]:
         out.append(f"""
 INSERT INTO personal.person
        (name, email, organisation, speciality, mobile, phone, address,
@@ -482,8 +501,12 @@ def report(p: dict) -> None:
     syncing = Counter(v["viewer"] for v in p["views"] if v["sync"])
     per_viewer = Counter(v["viewer"] for v in p["views"])
 
+    moving = [u for u in p["update"] if u["changes"]]
     print(f"{len(p['new'])} people to create, "
-          f"{len(p['update'])} to update, "
+          f"{len(moving)} to update"
+          + (f" ({len(p['update']) - len(moving)} already match, left"
+             f" untouched)" if len(moving) != len(p["update"]) else "")
+          + ", "
           f"{len(p['views'])} view rows, "
           f"{len(p['skipped'])} senders skipped\n")
 
@@ -509,7 +532,7 @@ def report(p: dict) -> None:
             k = r["known"]
             print(f"  person {k['id']}  {k.get('name') or '(no name)'}  "
                   f"<{r['addr']}>   contact_source="
-                  f"{k.get('source') or 'NULL'}")
+                  f"{k.get('contact_source') or 'NULL'}")
             if not r["changes"]:
                 print("      nothing changes — every column it could fill is "
                       "already filled")
