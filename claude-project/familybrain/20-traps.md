@@ -183,6 +183,33 @@ the good case. **Merge to main before building, and confirm the change is
 in the container** — `docker exec <container> grep -c '<new line>'
 /app/src/<file>.py` — before believing any test of it.
 
+## A container keeps the config it was created with
+
+`docker compose up -d <svc>` recreates a container from the compose file.
+`docker restart`, and a reboot of the Windows host, do not: they start the
+same container again with the environment and `/etc/hosts` it was built with,
+however old that is and however much the compose file has moved on.
+
+Fixing the hardcoded WSL2 bridge IP changed nine services in
+`docker-compose.yml`. Eight were recreated; `familybrain-wa-agent` was not,
+and it had been created on 28 November, a fortnight before the fix. It
+survived the restart still holding `OLLAMA_URL=http://172.23.96.1:11434` — a
+bridge address that no longer exists — and with no `host.docker.internal`
+line in `/etc/hosts` at all, so both halves of that fix were missing from
+exactly one container. Every model call it made timed out. The image was
+current and `md5sum` of its source matched the checkout, which is what makes
+this hard to see: nothing is stale except the environment.
+
+**After changing the compose file, ask every container what it holds, not
+the one you were thinking about**, and remember that the answer can be
+correct everywhere except the service nobody touched since:
+
+```bash
+for c in $(docker ps --format '{{.Names}}'); do
+  printf "%-28s %s\n" "$c" "$(docker exec $c sh -c 'echo $OLLAMA_URL' 2>/dev/null)"
+done
+```
+
 ## Timezones
 
 Everything is stored UTC; the household is Brisbane (UTC+10, no DST). A 9am
