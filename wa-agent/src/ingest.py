@@ -13,7 +13,9 @@ import subprocess
 import requests
 
 INGESTOR_URL  = os.environ.get("INGESTOR_URL",  "http://ingestor:4001")
-WHISPER_URL   = os.environ.get("WHISPER_URL",   "http://172.23.96.1:11435")  # OpenVINO inference server
+# host.docker.internal rather than a bridge address, which moves whenever
+# WSL2 restarts, and 11434 rather than 11435, which nothing serves.
+WHISPER_URL   = os.environ.get("WHISPER_URL",   "http://host.docker.internal:11434")  # FamilyBrain inference server
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "whisper-small")
 
 # Schema classification prompt (shared with router but explicit for ingest)

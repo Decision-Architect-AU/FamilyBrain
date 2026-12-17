@@ -22,8 +22,7 @@
 
 | Port | Service | Notes |
 |------|---------|-------|
-| 11434 | Ollama | Native Windows — LLM API, GPU-accelerated |
-| 11435 | OpenVINO Inference Server | FastAPI — Ollama-compatible `/api/generate`, `/api/embeddings`, OpenAI-compatible `/v1/audio/transcriptions` |
+| 11434 | FamilyBrain Inference Server | Native Windows, FastAPI, OpenVINO on the GPU. Ollama-compatible `/api/generate`, `/api/chat`, `/api/embeddings`, `/api/rerank`, `/api/tags`, `/api/ps`, plus `/api/metrics` and OpenAI-compatible `/v1/audio/transcriptions`. **One server, one port** — it answers for the chat models, the embedder, the reranker and whisper alike, and `/api/tags` is the list of what it has. |
 
 ## Internal only (no exposed port)
 
