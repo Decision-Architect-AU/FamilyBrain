@@ -16,8 +16,8 @@ OpenVINO-backed inference server. Runs on the Windows host (not in Docker) and s
 | qwen2.5:14b | Arc GPU (INT4) | Email decomposition, financial extraction, primary agent |
 | qwen2.5:3b | AUTO:GPU,CPU (INT4) | Fast classification, Pass 1 extraction, triage |
 | qwen2.5:32b | GPU,CPU (INT4) | Deep extraction (Pass 3, opt-in) |
-| OpenVINO/Qwen3.6-35B-A3B-int4-ov | GPU (INT4, VLM export) | Concept audit (nightly), optional deep-reasoning chat |
-| OpenVINO/Qwen4-35B-A3B-int4-ov | GPU (INT4, VLM export) | Same role, newer generation — 38 GB export |
+| OpenVINO/Qwen4-35B-A3B-int4-ov | GPU (INT4, VLM export) | Concept audit (nightly), deep extraction, deep-reasoning chat — 38 GB export |
+| ~~OpenVINO/Qwen3.6-35B-A3B-int4-ov~~ | — | **Commented out in `models.yaml`.** Same role as Qwen 4, and only one 35B fits on the GPU at a time |
 | nomic-embed-text | NPU | Semantic embeddings (768-dim) |
 | ms-marco-reranker | NPU (INT8) | Cross-encoder reranking of search candidates |
 | whisper-small | CPU | Speech-to-text transcription |
@@ -36,11 +36,14 @@ For 32b model support (requires 96 GB RAM):
 start_32b.bat
 ```
 
-## The two 35B VLMs, and why Qwen 4 does not load yet
+## The two failures Qwen 4 had to clear
 
-Both `OpenVINO/Qwen3.6-35B-A3B-int4-ov` and `OpenVINO/Qwen4-35B-A3B-int4-ov`
-are registered. Qwen 4 is **registered but not loading**, and the reason is not
-memory:
+Qwen 4 loads and serves now, and Qwen 3.6 is commented out: the two hold the
+same role and only one 35B fits on the GPU at a time. Getting there meant
+clearing two failures. Both are kept here because neither is obvious from the
+error it prints — the first belongs to the export, the second was ours.
+
+The first was not memory:
 
 ```
 [registry] ✗ Failed to load OpenVINO/Qwen4-35B-A3B-int4-ov:
@@ -67,6 +70,14 @@ ops), each in under a second — so moving the server onto it costs nothing on
 the opset front. What it does cost: that environment is missing
 `python-multipart`, without which FastAPI refuses to start a route that takes
 an upload, so `src.server` will not even import there until it is installed.
+
+**How it was settled:** the system environment was upgraded in place rather
+than the server moved to the nightly one. Bare `python` — which is what
+`start.bat` calls — now resolves `openvino` 2027.0.0.dev20261216 and
+`openvino_genai` 2027.0.0.0, and the opset error is gone with `start.bat`
+unchanged. Read the version table above as history: when an export refuses to
+deserialise, the thing to check is which runtime the server's own `python`
+resolves to, not which environments exist on the machine.
 
 The system environment is also an inconsistent pair worth knowing about —
 `openvino` 2026.4.0 against an `openvino_genai` that imports as 2027.0.0.0,

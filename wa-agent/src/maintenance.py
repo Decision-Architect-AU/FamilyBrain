@@ -137,6 +137,31 @@ def _pg_throttle_mark(task_name: str) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+def _record_run(task_name: str, result) -> None:
+    """Keep what a task found, so a quiet run can be told from a broken one.
+
+    The container log is wiped by every restart, and a throttle row only says
+    when a task ran. See postgres/init/88_maintenance_run.sql. Never raises:
+    losing the record must not cost the task its result.
+    """
+    try:
+        conn = psycopg2.connect(DB_URL)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO config.maintenance_run (task_name, result) VALUES (%s, %s)",
+                    (task_name, json.dumps(result if isinstance(result, dict)
+                                           else {"result": repr(result)}, default=str)),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as e:
+        print(f"[maintenance] could not record {task_name} run: {e}")
+
+
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://host.docker.internal:11434")
 
 # Tables that should have embeddings
@@ -2849,14 +2874,20 @@ def _spot_check_sample(conn, limit: int) -> list[dict]:
                    to_char(e.starts_at AT TIME ZONE 'Australia/Brisbane', 'HH24:MI') AS at_time,
                    e.starts_at::time <> '00:00'::time AS has_time,
                    p.name AS person_name,
-                   split_part(e.calendar_event_id, ':', 2)::bigint AS email_id
+                   -- source_email_id is where the email is recorded now; the
+                   -- decompose:<id> calendar id is the older form. Sampling on
+                   -- the old form alone hid 61 of 92 recent extractions.
+                   COALESCE(e.source_email_id,
+                            CASE WHEN e.calendar_event_id ~ '^decompose:[0-9]+'
+                                 THEN split_part(e.calendar_event_id, ':', 2)::bigint
+                            END) AS email_id
               FROM personal.event e
               LEFT JOIN personal.person p ON p.id = e.person_id
-             WHERE e.calendar_event_id LIKE 'decompose:%%'
+             WHERE (e.source_email_id IS NOT NULL
+                    OR e.calendar_event_id ~ '^decompose:[0-9]+')
                AND e.provenance = 'email'
                AND e.status NOT IN ('cancelled', 'superseded')
                AND e.created_at > now() - interval '21 days'
-               AND split_part(e.calendar_event_id, ':', 2) ~ '^[0-9]+$'
                -- not already raised, so a known finding doesn't crowd out new ones
                AND NOT EXISTS (
                      SELECT 1 FROM personal.audit_finding f
@@ -5461,6 +5492,7 @@ def _run_maintenance_locked(tasks: list[str] | None = None) -> dict:
                                    str(SPOT_CHECK_SAMPLE * SPOT_CHECK_CALL_TIMEOUT + 300))),
                 "spot_check")
             _pg_throttle_mark("spot_check")
+            _record_run("spot_check", results["spot_check"])
             print(f"[maintenance] spot_check done: {results['spot_check']}")
         else:
             results["spot_check"] = {"skipped": "throttled"}

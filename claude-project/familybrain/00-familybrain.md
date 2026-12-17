@@ -74,6 +74,14 @@ from src.maintenance import task_generate_events
 print(task_generate_events())"
 ```
 
+A task that opts in by calling `_record_run` keeps what it found in
+`config.maintenance_run` — one row per run, with `task_name`, `ran_at` and a
+`result` jsonb. `config.maintenance_throttle` says only *when* a task last
+ran, which cannot tell a task that ran and found nothing from one that ran
+and failed every call; the container log that would have said so is wiped by
+every restart. Only tasks worth keeping opt in — the cycle runs every five
+minutes, so recording all of them would be about 11k rows a day of noise.
+
 ## Standing rules the family has set
 
 These are decisions, not preferences. Do not quietly reverse them.

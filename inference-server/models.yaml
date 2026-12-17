@@ -51,10 +51,10 @@ models:
   # default) — downstream consumers that parse structured output (e.g. JSON)
   # should still work since they extract the payload regardless of what
   # precedes it, but raw chat responses will show the reasoning text too.
-  OpenVINO/Qwen3.6-35B-A3B-int4-ov:
-    path: C:\Users\Glenn\qwen3.6-int4-ov2
-    type: vlm
-    device: GPU
+  #OpenVINO/Qwen3.6-35B-A3B-int4-ov:
+  #  path: C:\Users\Glenn\qwen3.6-int4-ov2
+  #  type: vlm
+  #  device: GPU
 
   # Qwen 4, the 35B-A3B successor to the entry above. Exported 13-14 December
   # to C:\Users\Glenn\Qwen4-35B-A3B-int4-ov — 38 GB, which is twice the
