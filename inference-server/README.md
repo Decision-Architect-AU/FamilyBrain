@@ -36,29 +36,112 @@ For 32b model support (requires 96 GB RAM):
 start_32b.bat
 ```
 
-## The two 35B VLMs
+## The two 35B VLMs, and why Qwen 4 does not load yet
 
 Both `OpenVINO/Qwen3.6-35B-A3B-int4-ov` and `OpenVINO/Qwen4-35B-A3B-int4-ov`
-are registered and fill the same role. Qwen 4's export is 38 GB against
-Qwen 3.6's 19 GB, because it ships two submodels the older one does not — an
-ngram embeddings model of 20.8 GB for speculative decoding, and a 0.4 GB
-multi-token-prediction model — on top of an 18.2 GB language model of much
-the same size as Qwen 3.6's.
-
-Whether `VLMPipeline` pulls those extra submodels onto the GPU with the
-language model decides whether the pair fits. **The startup log is the
-answer**, and it is the only answer worth trusting:
+are registered. Qwen 4 is **registered but not loading**, and the reason is not
+memory:
 
 ```
-[registry] Loading VLM OpenVINO/Qwen4-35B-A3B-int4-ov on GPU...
-[registry] ✓ OpenVINO/Qwen4-35B-A3B-int4-ov (vlm, text-only) ready
+[registry] ✗ Failed to load OpenVINO/Qwen4-35B-A3B-int4-ov:
+  Opset opset17 doesn't contain the operation with type: QSAPrepare
 ```
 
-A `[registry] ✗ Failed to load` line instead is survivable — `load_registry`
-catches per-model exceptions and carries on, so one model that will not fit
-cannot stop the others from loading, and it cannot stop the server coming up.
-If the two will not coexist, comment out the Qwen 3.6 entry rather than the
-Qwen 4 one.
+`QSAPrepare` appears ten times in `openvino_language_model.xml` and once in
+`openvino_mtp_model.xml`, so it is core to the checkpoint, not an optional
+extra that could be skipped. The export was produced on 13–14 December with a
+runtime newer than the one the server runs on.
+
+`read_model` on the small MTP submodel settles which runtimes know the op —
+deserialization only, no device compile, so it can be run against a live
+server without disturbing it:
+
+| environment | openvino | reads `QSAPrepare` |
+|---|---|---|
+| system python — **what `start.bat` uses** | 2026.4.0 | ✗ |
+| `C:\Users\Glenn\openvino_env` | 2026.3.0 | ✗ |
+| `C:\Users\Glenn\openvino_nightly_env` | **2027.0.0** | **✓** |
+
+The nightly reads **all seven** registered models, Qwen 4 included (20,947
+ops), each in under a second — so moving the server onto it costs nothing on
+the opset front. What it does cost: that environment is missing
+`python-multipart`, without which FastAPI refuses to start a route that takes
+an upload, so `src.server` will not even import there until it is installed.
+
+The system environment is also an inconsistent pair worth knowing about —
+`openvino` 2026.4.0 against an `openvino_genai` that imports as 2027.0.0.0,
+with `importlib.metadata` reporting a third version again (2026.2.0.0) from an
+older dist-info. Two installs, and the newer one wins on import.
+
+### Then the second failure: a GPU property on the CPU plugin
+
+With the nightly runtime the opset error goes away and a different one
+arrives:
+
+```
+[registry] ✗ Failed to load OpenVINO/Qwen4-35B-A3B-int4-ov:
+  NotFound: Unsupported property GPU_QUEUE_THROTTLE by CPU plugin.
+```
+
+This one is ours. `load_registry` attached `GPU_QUEUE_THROTTLE` whenever
+`device.startswith("GPU")`, which is not enough to know the property is safe:
+a pipeline built from a multi-submodel export compiles each submodel in turn,
+and `openvino_genai` places some on CPU whatever device was asked for. The CPU
+plugin rejects an unknown property outright rather than ignoring it, so the
+whole model fails.
+
+Qwen 4 is the first export here to hit it, because its ngram-embeddings and
+multi-token-prediction submodels are the parts that land on CPU and Qwen 3.6
+has neither. A model can now opt out with **`gpu_throttle: false`**, which the
+Qwen 4 entry sets; the default stays true, which is what every other entry has
+always done.
+
+Worth knowing: this was already silently true of `AUTO:GPU` models.
+`"AUTO:GPU".startswith("GPU")` is `False`, so `qwen2.5:14b` has never had the
+throttle applied at all. The opt-out makes that intent sayable instead of a
+side effect of how the device string happens to be spelled.
+
+### What the model card's snippet implies
+
+Qwen 4's own usage example drives an OpenAI client at `localhost:8000/v1` —
+that is **OVMS**, not `openvino_genai`, and it passes
+`extra_body={"chat_template_kwargs": {"reasoning_effort": "high"}}` with levels
+`xhigh`/`high`/`low`/`off`. Qwen 4's `chat_template.jinja` does branch on
+`reasoning_effort` (15 references) as well as the older `enable_thinking` (10);
+Qwen 3.6's template has only `enable_thinking`.
+
+That graded control is **not reachable through the current path**.
+`VLMPipeline.generate()` renders the chat template internally and exposes no
+kwargs hook — pre-rendering it here double-applies the template, which is what
+produced a duplicated response the first time it was tried (see
+`_render_vlm_prompt`). So this server drives thinking with the in-band
+`/think` / `/no_think` convention instead, and only `off`/`on` is expressible.
+
+Reaching `reasoning_effort` means the `type: ovms` route. Note before taking
+it: there is **no OVMS on this machine** — nothing listening on 8000, nothing
+installed, no container — and `src/ovms_proxy.py` sends only `model`,
+`messages`, `max_tokens`, `temperature` and `stream`, so it would need
+`chat_template_kwargs` plumbed through before the card's snippet would work
+as written.
+
+## A separate fault found in passing: transcription
+
+`/v1/audio/transcriptions` returns **HTTP 500 to everything** — silence, a
+tone, 16 kHz and 44.1 kHz, mono and stereo, both `json` and `text` formats,
+both whisper models. The route writes the upload to a temp `.wav` and calls:
+
+```python
+result = pipe.generate(tmp_path, config)
+```
+
+`WhisperPipeline.generate` does not take a path. Its own signature says
+`raw_speech_input: Sequence[SupportsFloat]`, documented as "inputs in the form
+of list of floats. Required to be normalized to near [-1, 1] range and have
+16k Hz sampling rate". A `str` satisfies `Sequence` and fails inside, which is
+why the format of the audio never mattered.
+
+Fixing it means decoding the upload to a 16 kHz float array first, and
+`librosa` and `soundfile` are both missing from the server's environment.
 
 ## Model preparation
 

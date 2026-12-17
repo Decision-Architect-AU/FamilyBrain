@@ -81,3 +81,7 @@ models:
     path: C:\Users\Glenn\Qwen4-35B-A3B-int4-ov
     type: vlm
     device: GPU
+    # Its ngram and MTP submodels compile on CPU even with device GPU, and the
+    # CPU plugin rejects GPU_QUEUE_THROTTLE rather than ignoring it, failing
+    # the whole load. See the throttle block in src/model_registry.py.
+    gpu_throttle: false

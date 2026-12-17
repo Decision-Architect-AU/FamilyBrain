@@ -53,7 +53,27 @@ def load_registry():
 
         # GPU throttle: LOW=most throttled, MEDIUM=balanced, HIGH=full speed
         throttle = os.environ.get("GPU_QUEUE_THROTTLE", "MEDIUM")
-        gpu_props = {"GPU_QUEUE_THROTTLE": throttle} if device.startswith("GPU") else {}
+
+        # `device` starting with GPU is not enough to know the property is
+        # safe. A pipeline built from a multi-submodel export compiles each
+        # submodel in turn, and openvino_genai places some of them on CPU
+        # whatever device was asked for — the CPU plugin then rejects a
+        # GPU-only property outright and the whole model fails to load:
+        #
+        #   Unsupported property GPU_QUEUE_THROTTLE by CPU plugin
+        #
+        # Qwen 4 is the first export here to hit it, because it ships an
+        # ngram-embeddings and a multi-token-prediction submodel for
+        # speculative decoding that Qwen 3.6 does not, and those are the parts
+        # that land on CPU. So a model may opt out with `gpu_throttle: false`.
+        # Default true, which is what every other entry has always done.
+        #
+        # Note this was already silently true of `AUTO:GPU` models —
+        # "AUTO:GPU".startswith("GPU") is False, so qwen2.5:14b has never had
+        # the throttle applied. The opt-out makes the intent sayable instead
+        # of a side effect of how the device string is spelled.
+        wants_throttle = device.startswith("GPU") and cfg.get("gpu_throttle", True)
+        gpu_props = {"GPU_QUEUE_THROTTLE": throttle} if wants_throttle else {}
 
         try:
             if model_type == "generate":
