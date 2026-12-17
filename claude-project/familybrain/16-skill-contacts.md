@@ -40,8 +40,8 @@ it and reports `class_is_manual`.
 | `second` | partial business, or standing in for somebody | given + family name, and the company | no |
 | `third` | generic, no-reply and receipt-tracking addresses | nothing — these are not people | never |
 
-As the register stands: **13 family, 98 first, 111 second, 252 third**, and
-`personal.contact_for_phone` is the 111 of those that belong in a phone,
+As the register stands: **13 family, 97 first, 111 second, 253 third**, and
+`personal.contact_for_phone` is the 110 of those that belong in a phone,
 ordered by surname.
 
 Read that shape before changing the rules. Four fifths of what the derivation
@@ -108,6 +108,77 @@ somewhere findable, a surname thrown away does not.
 
 The same statement runs at the end of `populate_contacts.py`, so a contact
 arriving tomorrow is split on arrival rather than waiting for a backfill.
+
+### A name is not a phrase
+
+Requiring only that the first two words be capitalised let anything through
+that merely *started* like a name. Recovering names out of mail headers walked
+into it at once: `Ray White Springwood & Shailer Park`, `Montigo Resorts
+Seminyak Via Booking.com`, `Westpac Customer Feedback`, `Invoice Submission`
+and `My Loan Portal` all passed, and all would have been promoted into first
+or second class — into the phone list, where they had a number. So a name is
+now also two to four words, with no ampersand, no digit, no domain suffix and
+no space-dash-space. "Walden-Dickie" is a surname; "Education - Secondary" is
+a department.
+
+## Giving the register back the names the mail was carrying
+
+`scripts/recover_names.py` — dry run by default.
+
+`derive_contacts.py` named a contact from whatever it could find and fell back
+to the sender's domain with the dots removed. `personal.email_message.from_name`
+had the real answer the whole time:
+
+| stored | in the mail |
+|---|---|
+| `Thesavingscentre` ×5 | Toni Reid, Alex Atzori, Emily Clements, Katrina Jones, Grace Byrne |
+| `BAppSc(HMS), Bed(sec), Dip FSMB` | Reuben Way |
+| `Dewr` | `WEST,Shannon` |
+| `Lea, Petina`, `CURTIS, Camille` | the girls' own teachers, surname-first |
+
+**17 rows** would be renamed, all 17 currently third class. The class is
+computed from the name, so correcting the name reclassifies the row — nothing
+else has to be told, and so nothing can be told and then forgotten.
+
+It proposes a name only where the parsed one passes `name_is_a_person` and the
+stored one does not, so it can promote a row out of third class and never
+demote one, and it leaves `contact_source = 'manual'` alone: a name somebody
+typed outranks a name read out of a header.
+
+## Merging the rows that are one company
+
+`scripts/merge_contacts.py` — dry run by default, `--apply` in one
+transaction. **28 rows fold into 17 companies**, out of 115 that are foldable
+at all.
+
+Three restrictions, each put there by a dry run that proposed something
+awful. Read them before loosening any of them.
+
+**Only machinery folds.** A row folds only when its own address is generic or
+per-message tracking — what third class actually names. A broker reached at
+`toni@thesavingscentre.com.au` is third class only because her *name* was
+unusable, and the first version folded her, Alex, Emily, Katrina and Grace
+into one row called Thesavingscentre. **Run `recover_names.py` first**; names
+back, then merge what is genuinely machinery.
+
+**Never under a shared domain.** `personal.domain_is_shared()` excludes
+eq.edu.au, which carries two of the girls' schools and four of their teachers,
+and propertyme.com, a relay four unrelated agencies write through, and every
+webmail host. Those rows stay third class; they simply are not merged. Add to
+that list when a new relay turns up rather than widening the merge.
+
+**Standing outranks the address.** Row 8 is `Centre of Movement OT`:
+relationship `provider`, groups `{"olivia team", provider}`, an asset naming
+it as the provider of Olivia's therapy. By address alone it is an `info@` and
+the first survivor rule folded it into a bare `{contact}` row built from an
+`accounts@` on the same domain. A relationship, a `provider` tag or a place on
+a care team was put there on purpose: such a row is always the survivor, and
+where two of them share a domain the merge skips that domain and says so,
+because which to keep is a judgement about the household.
+
+References are enumerated from `pg_constraint`, not listed in the script —
+twenty foreign keys point at `personal.person`, two of them `ON DELETE
+CASCADE`, and a hand-written list of them was wrong once already.
 
 ## Where a contact comes from
 

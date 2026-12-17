@@ -473,3 +473,46 @@ place rather than duplicating — good. But it also means a lost
 `gcal_event_id` cannot be recovered by searching, and the old entry becomes
 an orphan nothing can find. The id is invertible, though: `int(gid[2:], 16)`
 gives the event back, which is how 97 duplicates were identified safely.
+
+## A greedy prefix will eat the answer and leave the suffix
+
+`personal.registrable_domain()` started as one regex:
+
+```
+^(?:[a-z0-9-]+\.)*([a-z0-9-]+\.(?:com|net|org|gov|edu|asn|id)\.au|...|[a-z0-9-]+\.[a-z]{2,})$
+```
+
+On `centreofmovement.com.au` the greedy `(?:[a-z0-9-]+\.)*` ate
+`centreofmovement.` and left `com.au`, which the ordinary two-label
+alternative matched happily. **Every .com.au address in the register came back
+as the domain `com.au`**, and the contact merge proposed folding 128 unrelated
+companies — South East Water, Amazon, two councils, four banks — into one
+contact.
+
+It did not read as a bug. It read as a very successful merge, which is what
+made it dangerous: the only reason it was caught is that the script prints the
+rows it would touch before touching them.
+
+Where a rule is "take the last N labels", count the labels. Taking a string
+apart and counting is checkable by eye; one regex with a greedy prefix and an
+ordered alternation is not.
+
+## `row_number() OVER ()` has no order to give you
+
+Asking the database to verify a list of candidate names:
+
+```sql
+SELECT jsonb_agg(personal.name_is_a_person(n, o) ORDER BY i)
+  FROM (SELECT row_number() OVER () i, n, o FROM (VALUES ...) v(n, o)) t;
+```
+
+With no `ORDER BY` inside the window, Postgres assigns those numbers in
+whatever order it likes, so the verdicts came back **shuffled against the
+names they belonged to**. The report then accepted "Invoice Submission" and
+rejected "Toni Reid", and it read as a bad regex for some time, because every
+answer was plausible on its own and only the pairing was wrong.
+
+Carry the index in the rows themselves — `(0, 'Toni Reid', ...)` — where it
+cannot be reassigned.
+
+**An answer that is individually plausible hides a misalignment completely.**
