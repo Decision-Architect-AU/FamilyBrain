@@ -516,3 +516,40 @@ Carry the index in the rows themselves — `(0, 'Toni Reid', ...)` — where it
 cannot be reassigned.
 
 **An answer that is individually plausible hides a misalignment completely.**
+
+## Swapping a model leaves its callers behind
+
+Commenting one entry out of `inference-server/models.yaml` to free the GPU is
+a one-line change with nine consequences. Every caller that named the old
+model kept naming it, and the server answered each one:
+
+```
+HTTP 404  {"detail":"Model OpenVINO/Qwen3.6-35B-A3B-int4-ov not loaded"}
+```
+
+Nothing looked broken from any single vantage point. The server was up,
+listening on 0.0.0.0:11434, reachable from inside the containers in 0.01s,
+and answered a direct `/api/generate` in 12 seconds. The containers had the
+right `OLLAMA_URL`. Mail was syncing, the decomposer was running, maintenance
+completed in 10.2s with every counter at zero.
+
+**The number that gave it away was `total` in `/api/metrics`: 1 request in
+3.1 hours of uptime, and that one was my own test.** A stack with nothing
+wrong with it and nothing going through it looks exactly like a quiet night
+until you ask what the server has actually been asked to do.
+
+Two things made it worse than a rename should be:
+
+`query_flags_review.py` had `REVIEW_MODEL` as a bare literal with no env
+override, so it could not be repointed by configuration at all — it asked for
+a name that no longer existed, got a 404 per review, and logged nothing.
+**A caller that cannot be redirected by config is a caller that gets left
+behind.** It now reads `MODEL_PARSER_DEEP` like the others.
+
+And `.env` overrides the compose defaults, so changing
+`${MODEL_PARSER_DEEP:-...}` in five places in `docker-compose.yml` changes
+nothing on this machine while line 95 of `.env` still names the old model.
+
+Before swapping a model, `grep -rn` for its name across `.py`, `.tsx`, `.yml`
+**and** `.env`, and check `/api/metrics` afterwards: `total` should move.
+
