@@ -55,3 +55,29 @@ models:
     path: C:\Users\Glenn\qwen3.6-int4-ov2
     type: vlm
     device: GPU
+
+  # Qwen 4, the 35B-A3B successor to the entry above. Exported 13-14 December
+  # to C:\Users\Glenn\Qwen4-35B-A3B-int4-ov — 38 GB, which is twice the
+  # Qwen3.6 export, because this one ships two submodels that one does not:
+  #
+  #   openvino_language_model.bin          18.2 GB  the model proper
+  #   openvino_ngram_embeddings_model.bin  20.8 GB  ngram lookup for
+  #                                                 speculative decoding
+  #   openvino_mtp_model.bin                0.4 GB  multi-token prediction
+  #
+  # Same `vlm` type as Qwen3.6 and loaded the same way, by VLMPipeline, which
+  # reads whatever submodels the export declares. Whether it pulls the ngram
+  # and MTP parts onto the GPU alongside the language model is the open
+  # question here, and the startup log answers it: `[registry] ✓ ... ready`
+  # or `[registry] ✗ Failed to load ...`. A failure is survivable — the loop
+  # catches it and the other models still load — so this entry cannot take
+  # the server down with it.
+  #
+  # Both 35B VLMs are registered, which is what was asked for. If the GPU
+  # cannot hold the pair, comment out the Qwen3.6 entry rather than this one:
+  # they fill the same role (nightly concept audit, deep-reasoning chat) and
+  # this is the newer of the two.
+  OpenVINO/Qwen4-35B-A3B-int4-ov:
+    path: C:\Users\Glenn\Qwen4-35B-A3B-int4-ov
+    type: vlm
+    device: GPU
