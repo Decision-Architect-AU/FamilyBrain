@@ -467,6 +467,21 @@ SELECT id, {v['viewer']}, {str(v['sync']).lower()}, 'derived'
   FROM personal.person WHERE lower(email) = {_lit(v['addr'])}
 ON CONFLICT (person_id, viewer_person_id) DO NOTHING;""")
     out.append(care_sql())
+    # Split the names of the rows just written, by the same rule and the same
+    # statement as migration 82 — one definition of where a given name ends,
+    # in SQL, so the pipeline and the backfill cannot drift. Without this a
+    # contact arriving tomorrow has no given_name, sorts by `name` in the
+    # phone list and cannot be first class, which asks for both halves.
+    out.append("""
+UPDATE personal.person p
+   SET given_name  = split_part(btrim(p.name), ' ', 1),
+       family_name = btrim(substr(btrim(p.name),
+                                  length(split_part(btrim(p.name), ' ', 1)) + 1))
+ WHERE personal.name_is_a_person(p.name, p.organisation)
+   AND p.given_name IS NULL
+   AND p.family_name IS NULL
+   AND btrim(substr(btrim(p.name),
+                    length(split_part(btrim(p.name), ' ', 1)) + 1)) <> '';""")
     out.append("COMMIT;")
     return "\n".join(out)
 
