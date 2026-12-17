@@ -17,6 +17,7 @@ No graph write happens directly from this pass — alias_miss and pattern_gap
 both produce a config.resolution_fixes row for human approval (P0-6); only
 approving a fix (see main.py's /api/resolution_fixes endpoints) applies it.
 """
+import os
 import re
 import psycopg2.extras
 
@@ -24,7 +25,10 @@ from src.linker import _esc, _cypher
 from src.generic_search import generic_fallback_query, GENERIC_SEARCH_PROPERTIES
 from src.llm import generate
 
-REVIEW_MODEL = "OpenVINO/Qwen3.6-35B-A3B-int4-ov"
+# Reads the same env var as every other deep-reasoning caller. It was a
+# bare literal, which is why swapping the deep model left this one asking
+# the server for a name it no longer had — a 404 per review, silently.
+REVIEW_MODEL = os.environ.get("MODEL_PARSER_DEEP", "OpenVINO/Qwen4-35B-A3B-int4-ov")
 
 _CLASSIFY_SYSTEM = """You are reviewing a question a smaller assistant model couldn't answer, to figure out why and whether it's fixable.
 

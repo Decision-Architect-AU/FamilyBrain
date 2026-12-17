@@ -2781,7 +2781,7 @@ _maintenance_lock = threading.Lock()
 # records where it disagrees. Findings are evidence for review, never applied
 # automatically: a second opinion does not get to rewrite a correct
 # appointment.
-DEEP_MODEL = os.environ.get("MODEL_PARSER_DEEP", "OpenVINO/Qwen3.6-35B-A3B-int4-ov")
+DEEP_MODEL = os.environ.get("MODEL_PARSER_DEEP", "OpenVINO/Qwen4-35B-A3B-int4-ov")
 # Three is plenty. Each one is a twelve-minute reasoning generation, so six
 # was most of an hour of GPU for a sample that is meant to be a spot check.
 SPOT_CHECK_SAMPLE = int(os.environ.get("SPOT_CHECK_SAMPLE", "3"))
