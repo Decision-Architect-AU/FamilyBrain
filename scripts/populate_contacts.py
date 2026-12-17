@@ -582,7 +582,10 @@ def main() -> int:
         print("Nothing here writes to any address book whichever way it is run.")
         return 0
     apply(sql)
-    print(f"\nwritten: {len(p['new'])} created, {len(p['update'])} updated, "
+    # The same count the dry run printed, and for the same reason: a row that
+    # matched with nothing to fill was never sent.
+    written_updates = len([u for u in p["update"] if u["changes"]])
+    print(f"\nwritten: {len(p['new'])} created, {written_updates} updated, "
           f"{len(p['views'])} view rows")
     print("No address book was touched. person_view.sync_enabled records an "
           "intention; nothing reads it yet.")
