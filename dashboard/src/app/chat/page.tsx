@@ -260,7 +260,7 @@ export default function ChatPage() {
   const MODEL_OPTIONS = [
     { value: 'qwen2.5:14b', label: 'Qwen 2.5 · 14b', supportsThinking: false },
     { value: 'qwen2.5:32b', label: 'Qwen 2.5 · 32b', supportsThinking: false },
-    { value: 'OpenVINO/Qwen3.6-35B-A3B-int4-ov', label: 'Qwen 3.6 · 35B-A3B', supportsThinking: true },
+    { value: 'OpenVINO/Qwen4-35B-A3B-int4-ov', label: 'Qwen 4 · 35B-A3B', supportsThinking: true },
   ] as const;
   const [model, setModel]     = useState<typeof MODEL_OPTIONS[number]['value']>('qwen2.5:14b');
   const [thinking, setThinking] = useState(false);

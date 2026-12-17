@@ -43,7 +43,7 @@ GRAPHS = ["personal_graph", "property_graph", "decision_graph"]
 # model's ~10x slower response time is a non-issue here and its extra care
 # is worth the cost catching mismatches (e.g. two different real-world
 # venues incorrectly ALIAS_OF'd on partial name overlap).
-AUDIT_MODEL       = os.environ.get("CONCEPT_AUDIT_MODEL", "OpenVINO/Qwen3.6-35B-A3B-int4-ov")
+AUDIT_MODEL       = os.environ.get("CONCEPT_AUDIT_MODEL", "OpenVINO/Qwen4-35B-A3B-int4-ov")
 AUDIT_SAMPLE_SIZE = int(os.environ.get("CONCEPT_AUDIT_SAMPLE_SIZE", "5"))
 
 # Minimum cosine similarity to create a SIMILAR_TO edge
